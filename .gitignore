@@ -1,0 +1,18 @@
+bin/
+*.so
+
+# Authoring sources: large, binary, churn on every save. Back these up
+# separately (see art_src/README.md) rather than carrying them in history.
+art_src/**
+!art_src/**/
+!art_src/**/*.md
+!art_src/**/*.tsv
+!art_src/**/*.txt
+!art_src/**/.gitkeep
+
+# Blender leftovers
+*.blend1
+*.blend2
+
+# Pipeline scratch
+.asset_cache/

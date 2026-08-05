@@ -1,0 +1,16 @@
+# character -> voice mapping.  TSV.  Columns:
+#   character   kokoro_voice   elevenlabs_voice_id   speed
+#
+# kokoro voices are local and free (scratch takes). `kokoro_voices` in
+# tools/asset_build.sh lists all 54. The ElevenLabs column stays empty until a
+# voice is actually bought/designed for that character -- vo_render.py --final
+# refuses to guess.
+#
+# Casting notes live with the character, not here: art_src/concept/characters/.
+narrator	bm_george		0.95
+cantor	am_fenrir		0.92
+mastersmith	am_onyx		0.95
+omnissiah	am_echo		0.85
+keeper	bf_emma		1.0
+smith	bm_lewis		1.0
+merchant	am_puck		1.05

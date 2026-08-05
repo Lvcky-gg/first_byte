@@ -1,0 +1,11 @@
+# Prologue narration. Seed content -- proves the pipeline end to end and gives
+# the cutscene something to time against. Rewrite freely; the ids are what the
+# cutscene shot list references.
+#
+# id	character	direction	text
+id	character	direction	text
+vo_narrator_prologue_01	narrator	flat, certain	The Horn hangs un-sounded. It has hung there since the Fall.
+vo_narrator_prologue_02	narrator	quieter	They built the Church on borrowed ground, and called the borrowing grace.
+vo_narrator_prologue_03	narrator	building	Every load-bearing thing in it was made by someone else. <break time="0.5s" /> No one living can read it.
+vo_narrator_prologue_04	narrator	hard	To sound the Horn is to call the whole rotted tree down. Down to bare metal.
+vo_cantor_intro_01	cantor	strained, still singing	You would cut the graft? <break time="0.4s" /> Child. The graft is the only thing holding us up.

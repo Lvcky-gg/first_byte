@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls /usr/lib/odin/vendor/ 2>/dev/null; echo \"---raylib---\"; ls /usr/lib/odin/vendor/raylib/ 2>/dev/null | head -20)",
+      "Read(//usr/lib/odin/vendor/**)",
+      "Bash(mkdir -p /home/lvcky/first_byte/src /home/lvcky/first_byte/bin && ls /usr/lib/odin/vendor/raylib/linux/)",
+      "Bash(chmod +x build.sh)",
+      "Bash(./build.sh)",
+      "Bash(./bin/bare_metal)",
+      "Bash(grim __TRACKED_VAR__/full.png)",
+      "Bash(pkill -f bin/bare_metal)",
+      "Bash(convert __TRACKED_VAR__/full.png -crop 560x950+535+980 +repage __TRACKED_VAR__/menu_crop.png)",
+      "Bash(magick __TRACKED_VAR__/full.png -crop 560x950+535+980 +repage __TRACKED_VAR__/menu_crop.png)",
+      "Bash(magick /tmp/claude-1000/-home-lvcky-first-byte/0215c1e2-75de-4e7f-a639-e9c05ed308be/scratchpad/full.png -crop 620x1000+520+960 +repage /tmp/claude-1000/-home-lvcky-first-byte/0215c1e2-75de-4e7f-a639-e9c05ed308be/scratchpad/menu_crop.png)",
+      "Bash(wtype -k Return)",
+      "Bash(pkill -f 'bin/bare_metal')",
+      "Bash(file /home/lvcky/first_byte/src/homescreen_assets/*)",
+      "Bash(git init *)",
+      "Bash(grim /tmp/claude-1000/-home-lvcky-first-byte/0215c1e2-75de-4e7f-a639-e9c05ed308be/scratchpad/f5.png)",
+      "Bash(magick /tmp/claude-1000/-home-lvcky-first-byte/0215c1e2-75de-4e7f-a639-e9c05ed308be/scratchpad/f5.png -resize 1300x /tmp/claude-1000/-home-lvcky-first-byte/0215c1e2-75de-4e7f-a639-e9c05ed308be/scratchpad/f5_small.png)",
+      "Bash(echo \"BUILD_OK=$?\")",
+      "Bash(tools/asset_build.sh doctor *)"
+    ],
+    "additionalDirectories": [
+      "/home/lvcky/first_byte"
+    ]
+  }
+}
