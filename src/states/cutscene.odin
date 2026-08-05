@@ -56,8 +56,8 @@ Shot :: struct {
 @(private = "file")
 MAX_SHOTS :: 32
 
-@(private = "file")
-cut: struct {
+@(private)
+Cut_State :: struct {
 	shots:   [MAX_SHOTS]Shot,
 	count:   int,
 	index:   int,
@@ -67,6 +67,10 @@ cut: struct {
 	spoke:   bool, // whether the current shot's VO has been triggered
 	// where to go when the cut finishes. Set before entering.
 	next:    app.State_Id,
+	// What cutscene_queue asked for. In the store rather than as file globals,
+	// so a hot reload cannot forget which cut was queued mid-transition.
+	pending_cut:  assets.Cutscene_Id,
+	pending_next: app.State_Id,
 }
 
 // Set by whoever sends the player into a cut, so the same state serves the
@@ -74,25 +78,25 @@ cut: struct {
 // the destination is stashed here rather than passed.
 @(private)
 cutscene_queue :: proc(id: assets.Cutscene_Id, next: app.State_Id) {
-	pending_cut = id
-	pending_next = next
+	cut.pending_cut = id
+	cut.pending_next = next
 }
 
-@(private = "file")
-pending_cut := assets.Cutscene_Id.Cut_Prologue
-@(private = "file")
-pending_next := app.State_Id.Bridge
+// `pending_cut`/`pending_next` live in the store rather than as file globals,
+// because a hot reload would otherwise forget which cut was queued mid-fade.
 
 cutscene_enter :: proc(g: ^app.Game) {
-	cut = {}
-	cut.next = pending_next
+	queued, dest := cut.pending_cut, cut.pending_next
+	cut^ = {}
+	cut.pending_cut, cut.pending_next = queued, dest
+	cut.next = cut.pending_next
 	cut.index = 0
 	cut.elapsed = 0
 	cut.spoke = false
 
 	defer cut.loaded = true
 
-	path, ok := assets.resolve(assets.Cutscene_Path[pending_cut])
+	path, ok := assets.resolve(assets.Cutscene_Path[cut.pending_cut])
 	if !ok do return
 	raw, rerr := os.read_entire_file(string(path), context.temp_allocator)
 	if rerr != nil do return
@@ -145,7 +149,9 @@ cutscene_exit :: proc(g: ^app.Game) {
 		if s.image != nil do delete(s.image)
 		if s.caption_c != nil do delete(s.caption_c)
 	}
-	cut = {}
+	queued, dest := cut.pending_cut, cut.pending_next
+	cut^ = {}
+	cut.pending_cut, cut.pending_next = queued, dest
 }
 
 @(private = "file")

@@ -15,9 +15,24 @@ Fonts :: struct {
 	body: rl.Font,
 }
 
-tex: Textures
-fonts: Fonts
-loaded: bool
+// Everything the asset system owns, in one struct so the hot-reload host can
+// hold it across a rebuild. A reloaded DLL gets its globals zeroed, and these
+// are GPU handles -- losing them would leak the textures and blank the screen.
+Store :: struct {
+	tex:    Textures,
+	fonts:  Fonts,
+	loaded: bool,
+}
+
+// Standalone builds (and the test harnesses) never call `bind`, so the pointer
+// starts at a static fallback and everything works with no host at all.
+@(private)
+fallback: Store
+store := &fallback
+
+bind :: proc "contextless" (s: ^Store) {
+	store = s
+}
 
 // Assets live outside the source tree, so the path depends on where the binary
 // was launched from. Try the layouts we actually ship/run with rather than
@@ -111,18 +126,18 @@ has_sound :: proc(s: rl.Sound) -> bool {
 }
 
 load_all :: proc() {
-	tex.church = load_texture(Ui_Path[.Church])
-	fonts.body = load_font(Font_Path[.Fnt_Body], FONT_BAKE_SIZE)
-	loaded = true
+	store.tex.church = load_texture(Ui_Path[.Church])
+	store.fonts.body = load_font(Font_Path[.Fnt_Body], FONT_BAKE_SIZE)
+	store.loaded = true
 }
 
 unload_all :: proc() {
-	if !loaded do return
-	if tex.church.id != 0 do rl.UnloadTexture(tex.church)
-	if fonts.body.texture.id != 0 do rl.UnloadFont(fonts.body)
-	tex = {}
-	fonts = {}
-	loaded = false
+	if !store.loaded do return
+	if store.tex.church.id != 0 do rl.UnloadTexture(store.tex.church)
+	if store.fonts.body.texture.id != 0 do rl.UnloadFont(store.fonts.body)
+	store.tex = {}
+	store.fonts = {}
+	store.loaded = false
 }
 
 // A missing texture must not crash the title screen -- callers draw a text

@@ -8,8 +8,8 @@ import rl "vendor:raylib"
 // standing placeholder that proves the machine: it names the zone, lists the
 // real exits from the world graph, and lets you walk the descent.
 
-@(private = "file")
-level: struct {
+@(private)
+Level_State :: struct {
 	id:      app.State_Id,
 	elapsed: f32,
 	cursor:  int, // highlighted exit, for the traversal stub

@@ -18,8 +18,8 @@ Field :: enum {
 	Confirm,
 }
 
-@(private = "file")
-sheet: struct {
+@(private)
+Sheet_State :: struct {
 	field:   Field,
 	gift:    app.Gift_Id,
 	name:    [app.MAX_NAME]u8,

@@ -22,14 +22,17 @@ ST_H :: f32(10)
 
 // Bars drain instantly and refill visibly; the lag bar behind HP is the souls
 // trick that makes a hit read as a hit rather than as a number changing.
-@(private = "file")
-hud: struct {
+@(private)
+Hud_State :: struct {
 	hp_lag: f32,
 	ready:  bool,
 }
 
 hud_reset :: proc() {
-	hud = {}
+	// `hud^`, not `hud`. These are pointers into the hot-reload store now, and
+	// assigning `{}` to the pointer itself nils it -- which is a segfault the
+	// next time anything draws, not a compile error.
+	hud^ = {}
 }
 
 @(private = "file")

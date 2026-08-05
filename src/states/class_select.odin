@@ -7,8 +7,8 @@ import rl "vendor:raylib"
 // First screen of a new descent. Picks the trade you had before you came down;
 // the name and the gift come next, on Creation.
 
-@(private = "file")
-pick: struct {
+@(private)
+Pick_State :: struct {
 	cursor:  app.Class_Id,
 	elapsed: f32,
 	embers:  ui.Embers,
@@ -21,7 +21,7 @@ CLASS_COUNT :: int(app.LAST_CLASS) - int(app.FIRST_CLASS) + 1
 // written into the world, because a descent does not exist until the player
 // confirms a name. Creation reads it, so it is package-private, not file.
 @(private)
-draft: struct {
+Draft :: struct {
 	class: app.Class_Id,
 	gift:  app.Gift_Id,
 }

@@ -73,7 +73,17 @@
       "Bash(python3 - /home/lvcky/Documents/obsidian/Brain/03_Projects/bare-metal-slice-brief-and-cards.md)",
       "Bash(echo \"exit=$?\")",
       "Bash(./b34)",
-      "Bash(echo \"build=$?\")"
+      "Bash(echo \"build=$?\")",
+      "Bash(ls -la /usr/lib/odin/vendor/raylib/linux/ 2>/dev/null; echo \"=== system raylib ===\"; ls -la /usr/lib/libraylib* 2>/dev/null; echo \"=== foreign import in binding ===\"; grep -n \"foreign import\\\\|@\\(extra_linker_flags\\\\|when ODIN_OS\" /usr/lib/odin/vendor/raylib/raylib.odin | head -20)",
+      "Read(//usr/lib/**)",
+      "Bash(grep -n \"^@\\(private = \\\\\"file\\\\\"\\)$\" -A2 src/states/main_menu.odin src/states/level.odin src/states/class_select.odin src/states/creation.odin src/states/save_slots.odin src/states/cutscene.odin src/states/hud.odin)",
+      "Bash(echo \"rc=$?\")",
+      "Bash(break)",
+      "Bash(coredumpctl list *)",
+      "Bash(timeout 60 coredumpctl debug --debugger=gdb --debugger-arguments=\"-batch -ex 'bt 25'\")",
+      "Bash(ln -sfn /home/lvcky/first_byte/bin bin)",
+      "Bash(LD_LIBRARY_PATH=/home/lvcky/first_byte/bin ./reloadtest)",
+      "Bash(xargs -I{} echo \"{} files changed/new\")"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",

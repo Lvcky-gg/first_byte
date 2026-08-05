@@ -9,8 +9,8 @@ import rl "vendor:raylib"
 // snapshot, and there is no manual save -- so this screen loads and deletes,
 // it never writes.
 
-@(private = "file")
-slots: struct {
+@(private)
+Slots_State :: struct {
 	cursor:  int,
 	confirm: bool, // deletion is two-step; a slot is hours of someone's life
 	embers:  ui.Embers,

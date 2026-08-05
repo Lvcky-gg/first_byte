@@ -5,18 +5,30 @@ import "../assets"
 import "../ui"
 import rl "vendor:raylib"
 
+// An action enum, not a proc pointer. Menu items live in the store, which
+// survives a hot reload -- and a proc pointer that survives a reload addresses
+// code that has been unloaded. An enum cannot dangle.
+Menu_Action :: enum u8 {
+	None,
+	New_Descent,
+	Continue,
+	Descents,
+	Options,
+	Quit,
+}
+
 Menu_Item :: struct {
-	label:    cstring,
+	label:   cstring,
 	// A disabled item still draws -- the player should see that Continue exists
 	// before they have a save to load.
-	enabled:  bool,
-	activate: proc(g: ^app.Game),
+	enabled: bool,
+	action:  Menu_Action,
 }
 
 // State-local data. States are singletons, so this lives with the state that
 // owns it rather than bloating app.Game.
-@(private = "file")
-menu: struct {
+@(private)
+Menu_State :: struct {
 	cursor: int,
 	items:  [5]Menu_Item,
 	count:  int,
@@ -43,11 +55,11 @@ menu_enter :: proc(g: ^app.Game) {
 	app.refresh_slots(g)
 	have_saves := app.any_save_exists(g)
 
-	menu.items[0] = {"NEW DESCENT", true, proc(g: ^app.Game) {app.goto_state(g, .Class_Select)}}
-	menu.items[1] = {"CONTINUE", have_saves, continue_newest}
-	menu.items[2] = {"DESCENTS", true, proc(g: ^app.Game) {app.goto_state(g, .Save_Slots)}}
-	menu.items[3] = {"OPTIONS", true, proc(g: ^app.Game) {app.push_state(g, .Options)}}
-	menu.items[4] = {"ABANDON", true, proc(g: ^app.Game) {app.quit_game(g)}}
+	menu.items[0] = {"NEW DESCENT", true, .New_Descent}
+	menu.items[1] = {"CONTINUE", have_saves, .Continue}
+	menu.items[2] = {"DESCENTS", true, .Descents}
+	menu.items[3] = {"OPTIONS", true, .Options}
+	menu.items[4] = {"ABANDON", true, .Quit}
 	menu.count = 5
 
 	// start the cursor on Continue when there is something to continue -- the
@@ -102,8 +114,19 @@ menu_step :: proc(dir: int) {
 @(private = "file")
 menu_activate :: proc(g: ^app.Game) {
 	it := menu.items[menu.cursor]
-	if it.enabled && it.activate != nil {
-		it.activate(g)
+	if !it.enabled do return
+	switch it.action {
+	case .None:
+	case .New_Descent:
+		app.goto_state(g, .Class_Select)
+	case .Continue:
+		continue_newest(g)
+	case .Descents:
+		app.goto_state(g, .Save_Slots)
+	case .Options:
+		app.push_state(g, .Options)
+	case .Quit:
+		app.quit_game(g)
 	}
 }
 
@@ -179,9 +202,9 @@ menu_draw :: proc(g: ^app.Game) {
 	// breathes very slightly so the title screen is never fully static
 	reveal := clamp(menu.seal / SEAL_FADE, 0, 1)
 	breathe := 0.90 + 0.10 * ui.pulse(g.time, 0.5)
-	if assets.has(assets.tex.church) {
+	if assets.has(assets.store.tex.church) {
 		assets.draw_centered(
-			assets.tex.church,
+			assets.store.tex.church,
 			l.seal_center,
 			l.seal_size,
 			ui.fade_col(rl.WHITE, reveal * breathe),
