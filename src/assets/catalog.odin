@@ -5,17 +5,47 @@
 // launch-location search assets.odin uses.
 package assets
 
-// models/ -- 2 asset(s)
+// models/ -- 17 asset(s)
 Model_Id :: enum {
 	None = 0,
+	Chr_Candle_Thrall,
+	Chr_Grafted_Cantor,
+	Chr_Grafted_Verger,
 	Chr_Placeholder,
+	Chr_Player,
+	Env_Cathedral_Arena,
+	Env_Kit_Arch,
+	Env_Kit_Floor_4m,
+	Env_Kit_Ledge,
+	Env_Kit_Pillar,
+	Env_Kit_Ramp_4m,
+	Env_Kit_Stair_4m,
+	Env_Kit_Wall_4m,
+	Env_Kit_Wall_Door_4m,
 	Prp_Pipeline_Test,
+	Wpn_Forge_Hammer,
+	Wpn_Smiths_Blade,
 }
 
 Model_Path := [Model_Id]cstring {
 	.None = "",
+	.Chr_Candle_Thrall = "models/chr_candle_thrall.glb",
+	.Chr_Grafted_Cantor = "models/chr_grafted_cantor.glb",
+	.Chr_Grafted_Verger = "models/chr_grafted_verger.glb",
 	.Chr_Placeholder = "models/chr_placeholder.glb",
+	.Chr_Player = "models/chr_player.glb",
+	.Env_Cathedral_Arena = "models/env_cathedral_arena.glb",
+	.Env_Kit_Arch = "models/env_kit_arch.glb",
+	.Env_Kit_Floor_4m = "models/env_kit_floor_4m.glb",
+	.Env_Kit_Ledge = "models/env_kit_ledge.glb",
+	.Env_Kit_Pillar = "models/env_kit_pillar.glb",
+	.Env_Kit_Ramp_4m = "models/env_kit_ramp_4m.glb",
+	.Env_Kit_Stair_4m = "models/env_kit_stair_4m.glb",
+	.Env_Kit_Wall_4m = "models/env_kit_wall_4m.glb",
+	.Env_Kit_Wall_Door_4m = "models/env_kit_wall_door_4m.glb",
 	.Prp_Pipeline_Test = "models/prp_pipeline_test.glb",
+	.Wpn_Forge_Hammer = "models/wpn_forge_hammer.glb",
+	.Wpn_Smiths_Blade = "models/wpn_smiths_blade.glb",
 }
 
 // textures/ -- 0 asset(s)
@@ -138,5 +168,5 @@ Cutscene_Path := [Cutscene_Id]cstring {
 	.Cut_Prologue = "cutscenes/cut_prologue.json",
 }
 
-// 10 assets catalogued.
-CATALOG_COUNT :: 10
+// 25 assets catalogued.
+CATALOG_COUNT :: 25

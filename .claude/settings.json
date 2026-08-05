@@ -51,11 +51,20 @@
       "Bash(ln -sfn /home/lvcky/first_byte/assets assets)",
       "Bash(rm -f *.png)",
       "Bash(tools/asset_build.sh catalog *)",
-      "Bash(rm -f ~/.local/share/bare_metal/*.json)"
+      "Bash(rm -f ~/.local/share/bare_metal/*.json)",
+      "Bash(sed -n '/^Mesh :: struct/,/^}/p;/^Model :: struct/,/^}/p;/^BoundingBox :: struct/,/^}/p' /usr/lib/odin/vendor/raylib/raylib.odin)",
+      "Bash(timeout 900 blender -b -P tools/greybox.py -- all)",
+      "Bash(timeout 1800 tools/asset_build.sh models catalog)",
+      "Bash(./phystest)",
+      "Bash(cd /tmp/claude-1000/-home-lvcky-first-byte/08447996-21ae-4b3f-9c2b-c82ffa165102/scratchpad/phystest && sed -i 's|st, sgrounded, sstepped := sim\\(&sw, {0, 0.30, 1.75}, {0, 0, -2}, 4.0, \\\\&scratch\\)|// 3.5 m of stairs at 2 m/s = 1.75 s; any longer and it walks off the top,\\\\n\\\\t// because the kit piece is a staircase with no landing at either end\\\\n\\\\tst, sgrounded, sstepped := sim\\(\\\\&sw, {0, 0.30, 1.75}, {0, 0, -2}, 1.75, \\\\&scratch\\)|' main.odin && odin build . -out:phystest -debug -collection:bm=/home/lvcky/first_byte/src 2>&1|head -5 && rm -f *.png && ./phystest 2>&1 | grep -vE \"^\\(INFO|WARNING\\)\" | tail -12)",
+      "Bash(./build.sh 2>&1|head -10 && cd /tmp/claude-1000/-home-lvcky-first-byte/08447996-21ae-4b3f-9c2b-c82ffa165102/scratchpad/phystest && odin build . -out:phystest -debug -collection:bm=/home/lvcky/first_byte/src 2>&1|head -10 && rm -f *.png && ./phystest 2>&1|tail -3)",
+      "Bash(sed -i 's|^- A3. Capsule character controller: move/jump/slopes/stairs. \\\\*\\(blocked on physics DR; SPLIT\\)\\\\*|- A3. Capsule character controller: move/jump/slopes/stairs. *\\(physics DR resolved 2026-08-05: hand-rolled, not Jolt — see [[ADR-004-character-physics]]. A1–A4 done.\\)*|' \"/home/lvcky/Documents/obsidian/Brain/03_Projects/bare-metal-slice-brief-and-cards.md\")",
+      "Bash(echo \"build exit=$?\")"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",
-      "/home/lvcky/.local/share/bare_metal"
+      "/home/lvcky/.local/share/bare_metal",
+      "/usr/lib/odin/vendor/raylib"
     ]
   }
 }

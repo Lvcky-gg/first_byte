@@ -1,0 +1,254 @@
+package states
+
+import "../app"
+import "../assets"
+import "../phys"
+import "../ui"
+import "core:math"
+import "core:math/linalg"
+import rl "vendor:raylib"
+
+// The 3D scene a zone runs in. A zone with no arena model in its Level_Info
+// still draws the old placeholder card, so the world graph stays walkable while
+// only some zones have geometry.
+
+// Just inside the fog gate, beside the beacon, facing into the arena -- which
+// is where a souls player expects to be standing. Blender's (0,-12) beacon
+// lands at world z=+12 after the Y-up bake, so this is in front of it.
+SPAWN :: Vec3{0, 0.2, 10}
+SPAWN_YAW :: f32(math.PI) // look down -z, into the room
+
+Arena :: struct {
+	world:    phys.World,
+	model:    rl.Model,
+	player:   rl.Model,
+	loaded:   bool,
+	has_body: bool,
+	p:        Player,
+	cam:      Cam,
+	scratch:  [dynamic]i32, // triangle-query buffer, reused every frame
+	// debug (A4)
+	show_col: bool,
+	free_fly: bool,
+	fly:      rl.Camera3D,
+}
+
+arena_load :: proc(a: ^Arena, id: assets.Model_Id) -> bool {
+	arena_unload(a)
+	if id == .None do return false
+
+	path, ok := assets.resolve(assets.Model_Path[id])
+	if !ok do return false
+
+	a.model = rl.LoadModel(path)
+	if a.model.meshCount == 0 do return false
+
+	// One source of truth: collision comes out of the mesh that is drawn, so
+	// they cannot drift apart the way a hand-authored collision hull does.
+	phys.world_add_model(&a.world, a.model, rl.Matrix(1))
+	phys.world_build(&a.world)
+
+	if ppath, pok := assets.resolve(assets.Model_Path[.Chr_Player]); pok {
+		a.player = rl.LoadModel(ppath)
+		a.has_body = a.player.meshCount > 0
+	}
+
+	player_init(&a.p, SPAWN)
+	a.p.yaw = SPAWN_YAW
+	cam_init(&a.cam, SPAWN_YAW)
+	a.fly = a.cam.rl_cam
+	a.loaded = true
+	return true
+}
+
+arena_unload :: proc(a: ^Arena) {
+	if a.loaded {
+		rl.UnloadModel(a.model)
+		if a.has_body do rl.UnloadModel(a.player)
+	}
+	phys.world_destroy(&a.world)
+	delete(a.scratch)
+	a^ = {}
+}
+
+arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
+	if !a.loaded do return
+	live := app.accepts_input(g)
+
+	when ODIN_DEBUG {
+		if live && rl.IsKeyPressed(.F2) do a.show_col = !a.show_col
+		if live && rl.IsKeyPressed(.F3) {
+			a.free_fly = !a.free_fly
+			if a.free_fly do a.fly = a.cam.rl_cam
+		}
+		if a.free_fly {
+			if live do rl.UpdateCamera(&a.fly, .FREE)
+			return
+		}
+	}
+
+	if live do cam_look(&a.cam, rl.GetMouseDelta())
+	player_update(&a.p, &a.cam, &a.world, dt, live, &a.scratch)
+	cam_update(&a.cam, &a.world, a.p.pos, dt)
+
+	// The arena is a box; falling out of it should not be a soft-lock while
+	// there is no death loop yet.
+	if a.p.pos.y < -20 {
+		player_init(&a.p, SPAWN)
+	}
+}
+
+@(private = "file")
+active_camera :: proc(a: ^Arena) -> rl.Camera3D {
+	when ODIN_DEBUG {
+		if a.free_fly do return a.fly
+	}
+	return a.cam.rl_cam
+}
+
+arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
+	if !a.loaded do return
+	ss := ui.screen_size()
+
+	rl.ClearBackground(ui.COL_INK)
+	cam := active_camera(a)
+
+	rl.BeginMode3D(cam)
+
+	// Zone tint on the geometry does the work a lighting pass will do later:
+	// each zone reads as itself even in flat-shaded greybox.
+	rl.DrawModel(a.model, {}, 1, tint_for(info))
+	// There is no lighting yet (that is F1), so a flat-shaded blockout has no
+	// depth at all -- every surface is one colour and edges vanish. Edges drawn
+	// over the top are what make the space readable enough to judge movement.
+	rl.DrawModelWires(a.model, {}, 1, edge_for(info))
+
+	if a.has_body {
+		rl.DrawModelEx(
+			a.player,
+			a.p.pos,
+			{0, 1, 0},
+			a.p.yaw * math.DEG_PER_RAD,
+			{1, 1, 1},
+			ui.COL_BONE,
+		)
+	}
+
+	when ODIN_DEBUG {
+		if a.show_col do draw_collision(a)
+		if a.show_col || a.free_fly do draw_capsule(a.p, ui.COL_HOT)
+	}
+
+	rl.EndMode3D()
+
+	ui.draw_vignette(0.85)
+	draw_zone_banner(g, info, ss)
+
+	when ODIN_DEBUG {
+		if a.show_col || a.free_fly do draw_phys_readout(a, ss)
+	}
+}
+
+@(private = "file")
+tint_for :: proc(info: Level_Info) -> rl.Color {
+	t := info.tint
+	// pulled well down: full-strength zone tint on untextured greybox reads as
+	// a colour-correction bug rather than as light
+	return {u8(int(t.r) / 2 + 40), u8(int(t.g) / 2 + 38), u8(int(t.b) / 2 + 40), 255}
+}
+
+@(private = "file")
+edge_for :: proc(info: Level_Info) -> rl.Color {
+	t := tint_for(info)
+	return {u8(int(t.r) * 6 / 10), u8(int(t.g) * 6 / 10), u8(int(t.b) * 6 / 10), 255}
+}
+
+// The zone's name, briefly, on arrival -- the souls area-title beat.
+@(private = "file")
+BANNER_HOLD :: f32(3.2)
+
+@(private = "file")
+draw_zone_banner :: proc(g: ^app.Game, info: Level_Info, ss: rl.Vector2) {
+	t := level_elapsed()
+	if t > BANNER_HOLD do return
+	a := clamp(t / 0.6, 0, 1) * clamp((BANNER_HOLD - t) / 0.8, 0, 1)
+
+	cx := ss.x * 0.5
+	y := ss.y * 0.16
+	ui.text_centered(info.name, cx, y, 40, ui.fade_col(ui.COL_BONE, a), 4)
+	if info.epithet != "" {
+		ui.text_centered(info.epithet, cx, y + 54, 17, ui.fade_col(ui.COL_ASH_TEXT, a), 2)
+	}
+}
+
+// --- debug (A4) --------------------------------------------------------------
+
+@(private = "file")
+draw_collision :: proc(a: ^Arena) {
+	// Only what is near the player: the whole arena in wireframe is unreadable,
+	// and the point of this view is to see what the capsule is resolving against.
+	//
+	// Tested against the triangle's bounds, not one of its vertices -- the floor
+	// is two 30 m triangles whose corners are nowhere near the player, so a
+	// vertex test hides the single most important contact in the scene.
+	near := Vec3{9, 9, 9}
+	lo := a.p.pos - near
+	hi := a.p.pos + near
+	for t in a.world.tris {
+		if t.max.x < lo.x || t.min.x > hi.x do continue
+		if t.max.y < lo.y || t.min.y > hi.y do continue
+		if t.max.z < lo.z || t.min.z > hi.z do continue
+		col := phys_walkable_colour(t.normal)
+		rl.DrawLine3D(t.a, t.b, col)
+		rl.DrawLine3D(t.b, t.c, col)
+		rl.DrawLine3D(t.c, t.a, col)
+		mid := (t.a + t.b + t.c) / 3
+		rl.DrawLine3D(mid, mid + t.normal * 0.25, ui.fade_col(ui.COL_TEAL, 0.6))
+	}
+}
+
+@(private = "file")
+phys_walkable_colour :: proc(n: Vec3) -> rl.Color {
+	// same threshold the controller uses, so the view cannot lie about it
+	return n.y >= math.cos(phys.MAX_SLOPE_DEG * math.RAD_PER_DEG) \
+		? rl.Color{70, 110, 70, 190} \
+		: rl.Color{120, 60, 60, 190}
+}
+
+@(private = "file")
+draw_capsule :: proc(p: Player, col: rl.Color) {
+	a, b := phys.capsule_segment(p.pos, p.capsule)
+	rl.DrawCapsuleWires(a, b, p.capsule.radius, 12, 6, col)
+	rl.DrawLine3D(p.pos, p.pos + Vec3{math.sin(p.yaw), 0, math.cos(p.yaw)}, ui.COL_EMBER)
+}
+
+@(private = "file")
+draw_phys_readout :: proc(a: ^Arena, ss: rl.Vector2) {
+	x := ss.x - 274
+	y: f32 = 60
+	line :: proc(s: cstring, x: f32, y: ^f32, col: rl.Color) {
+		ui.text_at(s, {x, y^}, 16, col, 1)
+		y^ += 19
+	}
+	line("-- physics --", x, &y, ui.COL_ASH_TEXT)
+	line(rl.TextFormat("pos   %.2f %.2f %.2f", a.p.pos.x, a.p.pos.y, a.p.pos.z), x, &y, ui.COL_BONE_DIM)
+	line(rl.TextFormat("speed %.2f m/s", a.p.speed), x, &y, ui.COL_BONE_DIM)
+	line(rl.TextFormat("vel.y %.2f", a.p.vel.y), x, &y, ui.COL_BONE_DIM)
+	line(
+		rl.TextFormat("grounded %s", a.p.grounded ? "yes" : "no"),
+		x,
+		&y,
+		a.p.grounded ? ui.COL_HOT : ui.COL_BLOOD,
+	)
+	line(
+		rl.TextFormat("slope %.0f / %.0f deg", player_slope(a.p), phys.MAX_SLOPE_DEG),
+		x,
+		&y,
+		ui.COL_BONE_DIM,
+	)
+	if a.p.on_wall do line("wall", x, &y, ui.COL_EMBER)
+	if a.p.stepped do line("stepped", x, &y, ui.COL_TEAL)
+	line(rl.TextFormat("tris  %d", len(a.world.tris)), x, &y, ui.COL_ASH_TEXT)
+	y += 8
+	line("[F2] colliders  [F3] free-fly", x, &y, {84, 80, 76, 255})
+}

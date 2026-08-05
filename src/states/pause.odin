@@ -11,6 +11,7 @@ pause_update :: proc(g: ^app.Game, dt: f32) {
 	if !app.accepts_input(g) do return
 
 	if ui.nav_back() {
+		if level_is_3d() do rl.DisableCursor() // mouse-look takes the pointer back
 		app.pop_state(g)
 	}
 	if rl.IsKeyPressed(.Q) {

@@ -1,6 +1,7 @@
 package states
 
 import "../app"
+import "../assets"
 import "../ui"
 import rl "vendor:raylib"
 
@@ -14,6 +15,10 @@ Level_Info :: struct {
 	fiction: cstring, // flavour shown on the placeholder card
 	boss:    cstring, // "" for the hub
 	tint:    rl.Color,
+	// The zone's geometry. `.None` means no 3D yet, and the zone falls back to
+	// the placeholder card -- so the world graph stays walkable while only some
+	// zones have been blocked out.
+	arena:   assets.Model_Id,
 	// Exits, terminated by .None. This is the world graph from the design bible;
 	// shortcuts that unlock later (the Trowel refolding the world) become
 	// conditional edges rather than new entries.
@@ -35,6 +40,9 @@ levels := [app.State_Id]Level_Info {
 		epithet = "Gate of Gjallarhorn",
 		fiction = "The Horn hangs un-sounded. To sound it is to call the whole rotten tree down to bare metal.",
 		tint = ui.COL_BONE_DIM,
+		// greybox stands in for both playable zones until each is blocked out
+		// properly; the Bridge is where a new descent lands, so it needs one
+		arena = .Env_Cathedral_Arena,
 		exits = {.Cathedral, .None, .None, .None, .None},
 	},
 	.Cathedral = {
@@ -43,6 +51,7 @@ levels := [app.State_Id]Level_Info {
 		fiction = "Bone-white and rotting. Every load-bearing thing grafted with borrowed machinery, held up by cable-vines.",
 		boss = "the Grafted Cantor",
 		tint = ui.COL_BONE,
+		arena = .Env_Cathedral_Arena,
 		exits = {.Wilds, .Bridge, .Well, .None, .None},
 	},
 	.Wilds = {

@@ -1,0 +1,195 @@
+package states
+
+import "../phys"
+import "core:math"
+import "core:math/linalg"
+import rl "vendor:raylib"
+
+// Milestone A: the character controller and the camera that follows it.
+// No animation yet -- the model is drawn in bind pose, and the state readout on
+// the debug overlay is how movement is judged until clips are wired in B2.
+
+Vec3 :: rl.Vector3
+
+// Souls movement: deliberate, with weight. Numbers here are the first honest
+// guess and are meant to be tuned against the debug overlay, not defended.
+WALK_SPEED :: f32(2.6)
+RUN_SPEED :: f32(5.4)
+ACCEL :: f32(38)
+AIR_ACCEL :: f32(8)
+FRICTION :: f32(14)
+GRAVITY :: f32(-22)
+JUMP_SPEED :: f32(6.4)
+TURN_RATE :: f32(14) // how fast the body swings to face the move direction
+
+Player :: struct {
+	pos:           Vec3,
+	vel:           Vec3,
+	yaw:           f32, // facing, radians
+	capsule:       phys.Capsule,
+	grounded:      bool,
+	ground_normal: Vec3,
+	stepped:       bool,
+	on_wall:       bool,
+	speed:         f32, // horizontal, for the readout and later for animation
+}
+
+// Angle of the surface underfoot, in degrees. 0 is flat.
+player_slope :: proc(p: Player) -> f32 {
+	if !p.grounded do return 0
+	return math.acos(clamp(p.ground_normal.y, -1, 1)) * math.DEG_PER_RAD
+}
+
+player_init :: proc(p: ^Player, at: Vec3) {
+	p^ = {}
+	p.pos = at
+	p.capsule = phys.DEFAULT_CAPSULE
+}
+
+// --- camera ------------------------------------------------------------------
+
+MOUSE_SENS :: f32(0.0026)
+CAM_DIST :: f32(4.6)
+CAM_HEIGHT :: f32(1.45) // pivot, roughly the character's chest
+CAM_MIN_PITCH :: f32(-1.15)
+CAM_MAX_PITCH :: f32(0.85)
+CAM_PULL_IN :: f32(28) // snap in fast when something occludes
+CAM_PUSH_OUT :: f32(4) // ease back out slowly, or the view jitters on corners
+CAM_MARGIN :: f32(0.22) // keep the eye off the surface it hit
+
+Cam :: struct {
+	yaw:    f32,
+	pitch:  f32,
+	dist:   f32,
+	rl_cam: rl.Camera3D,
+}
+
+cam_init :: proc(c: ^Cam, behind_yaw: f32) {
+	c.yaw = behind_yaw
+	c.pitch = -0.18
+	c.dist = CAM_DIST
+	c.rl_cam = {
+		up         = {0, 1, 0},
+		fovy       = 55,
+		projection = .PERSPECTIVE,
+	}
+}
+
+cam_look :: proc(c: ^Cam, delta: rl.Vector2) {
+	c.yaw -= delta.x * MOUSE_SENS
+	c.pitch = clamp(c.pitch - delta.y * MOUSE_SENS, CAM_MIN_PITCH, CAM_MAX_PITCH)
+}
+
+// Unit vector the camera is looking along, and the flattened forward/right the
+// player moves by. Movement is camera-relative, which is what makes a
+// third-person controller feel like one.
+cam_basis :: proc(c: Cam) -> (forward: Vec3, right: Vec3) {
+	forward = {math.sin(c.yaw), 0, math.cos(c.yaw)}
+	right = {forward.z, 0, -forward.x}
+	return
+}
+
+// Spring arm. Fires one ray from the pivot to where the eye wants to be and
+// pulls the eye in to the first thing it meets. A ray rather than a sphere cast
+// means the near plane can still clip a wall it passes exactly edge-on; the
+// margin is what buys that back cheaply.
+cam_update :: proc(c: ^Cam, w: ^phys.World, target: Vec3, dt: f32) {
+	pivot := target + Vec3{0, CAM_HEIGHT, 0}
+
+	dir := Vec3 {
+		-math.sin(c.yaw) * math.cos(c.pitch),
+		-math.sin(c.pitch),
+		-math.cos(c.yaw) * math.cos(c.pitch),
+	}
+	dir = linalg.normalize0(dir)
+
+	want := CAM_DIST
+	if hit := phys.raycast(w, pivot, dir, CAM_DIST + CAM_MARGIN); hit.hit {
+		want = max(hit.distance - CAM_MARGIN, 0.6)
+	}
+
+	rate := want < c.dist ? CAM_PULL_IN : CAM_PUSH_OUT
+	c.dist += (want - c.dist) * clamp(rate * dt, 0, 1)
+
+	c.rl_cam.position = pivot + dir * c.dist
+	c.rl_cam.target = pivot
+}
+
+// --- controller --------------------------------------------------------------
+
+player_update :: proc(
+	p: ^Player,
+	c: ^Cam,
+	w: ^phys.World,
+	dt: f32,
+	accept_input: bool,
+	scratch: ^[dynamic]i32,
+) {
+	forward, right := cam_basis(c^)
+
+	wish: Vec3
+	running := false
+	if accept_input {
+		if rl.IsKeyDown(.W) do wish += forward
+		if rl.IsKeyDown(.S) do wish -= forward
+		if rl.IsKeyDown(.D) do wish += right
+		if rl.IsKeyDown(.A) do wish -= right
+		running = rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT)
+
+		if rl.IsKeyPressed(.SPACE) && p.grounded {
+			p.vel.y = JUMP_SPEED
+			p.grounded = false
+		}
+	}
+
+	if linalg.length2(wish) > 1e-6 {
+		wish = linalg.normalize(wish)
+		// face where you are going. Instant snapping reads as a bug at these
+		// speeds, so the body swings round at a fixed rate.
+		want_yaw := math.atan2(wish.x, wish.z)
+		p.yaw = approach_angle(p.yaw, want_yaw, TURN_RATE * dt)
+	}
+
+	target := wish * (running ? RUN_SPEED : WALK_SPEED)
+	accel := p.grounded ? ACCEL : AIR_ACCEL
+
+	hv := Vec3{p.vel.x, 0, p.vel.z}
+	if linalg.length2(wish) > 1e-6 {
+		hv = move_towards(hv, target, accel * dt)
+	} else if p.grounded {
+		hv = move_towards(hv, {}, FRICTION * dt)
+	}
+	p.vel.x, p.vel.z = hv.x, hv.z
+
+	p.vel.y += GRAVITY * dt
+	// terminal velocity, mostly so a long fall cannot outrun the substepping
+	p.vel.y = max(p.vel.y, -55)
+
+	r := phys.move(w, p.pos, p.vel, p.capsule, dt, scratch)
+	p.pos = r.position
+	p.vel = r.velocity
+	p.grounded = r.grounded
+	p.ground_normal = r.grounded ? r.ground_normal : phys.UP
+	p.stepped = r.stepped
+	p.on_wall = r.hit_wall
+	p.speed = linalg.length(Vec3{p.vel.x, 0, p.vel.z})
+}
+
+@(private = "file")
+move_towards :: proc(from, to: Vec3, max_delta: f32) -> Vec3 {
+	d := to - from
+	dist := linalg.length(d)
+	if dist <= max_delta || dist < 1e-6 do return to
+	return from + d / dist * max_delta
+}
+
+// Shortest-way-round angle interpolation, so turning from +179 to -179 is two
+// degrees and not three hundred and fifty eight.
+@(private = "file")
+approach_angle :: proc(from, to, max_delta: f32) -> f32 {
+	diff := to - from
+	for diff > math.PI do diff -= 2 * math.PI
+	for diff < -math.PI do diff += 2 * math.PI
+	if math.abs(diff) <= max_delta do return to
+	return from + math.sign(diff) * max_delta
+}

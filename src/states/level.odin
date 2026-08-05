@@ -14,11 +14,24 @@ level: struct {
 	elapsed: f32,
 	cursor:  int, // highlighted exit, for the traversal stub
 	embers:  ui.Embers,
+	arena:   Arena, // only loaded for zones that have geometry
+	in_3d:   bool,
 }
 
 // The zone the player is currently in; Pause reads this to title itself.
 current_level :: proc() -> app.State_Id {
 	return level.id
+}
+
+// Seconds since arriving in this zone. The arena's title banner rides on it.
+level_elapsed :: proc() -> f32 {
+	return level.elapsed
+}
+
+// Whether the live zone is a 3D one. Pause uses it to decide whether resuming
+// should take the pointer back for mouse-look.
+level_is_3d :: proc() -> bool {
+	return level.in_3d
 }
 
 level_enter :: proc(g: ^app.Game) {
@@ -33,9 +46,20 @@ level_enter :: proc(g: ^app.Game) {
 	// it is one of the points the slot is written. There is no manual save.
 	g.world.location = id
 	app.autosave(g)
+
+	level.in_3d = arena_load(&level.arena, levels[id].arena)
+	if level.in_3d {
+		// mouse-look owns the pointer while a zone is live
+		rl.DisableCursor()
+	}
 }
 
 level_exit :: proc(g: ^app.Game) {
+	if level.in_3d {
+		arena_unload(&level.arena)
+		rl.EnableCursor()
+	}
+	level.in_3d = false
 	level.id = .None
 }
 
@@ -47,6 +71,16 @@ is_hot :: proc(id: app.State_Id) -> bool {
 
 level_update :: proc(g: ^app.Game, dt: f32) {
 	level.elapsed += dt
+
+	if level.in_3d {
+		arena_update(&level.arena, g, dt)
+		if app.accepts_input(g) && rl.IsKeyPressed(.ESCAPE) {
+			rl.EnableCursor() // hand the pointer back to the pause menu
+			app.push_state(g, .Pause)
+		}
+		return
+	}
+
 	if is_hot(level.id) {
 		ui.embers_update(&level.embers, dt, g.time)
 	}
@@ -71,6 +105,11 @@ level_update :: proc(g: ^app.Game, dt: f32) {
 level_draw :: proc(g: ^app.Game) {
 	info := levels[level.id]
 	ss := ui.screen_size()
+
+	if level.in_3d {
+		arena_draw(&level.arena, g, info)
+		return
+	}
 
 	// zone tint as a low wash over the void, so each zone reads distinctly
 	// before any real art exists
