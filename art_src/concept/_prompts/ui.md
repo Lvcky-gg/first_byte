@@ -34,10 +34,18 @@ navy field, bold silhouette, readable at 32 pixels, no text, no border.
    `GenTextureMipmaps` note in `src/assets/assets.odin`; fine runework aliases
    badly without it.
 
-## Fonts, and a live blocker
+## Fonts
 
-The zone list contains **Niðavellir**. raylib's default font is ASCII-only, so
-the eth cannot render — and the eth is load-bearing lore (the shibboleth doors
-turn on it, per ADR-001). A real font with Latin Extended-A goes in
-`assets/fonts/` before that content lands. Pick one with a Norse/blackletter
-flavour that still reads at HUD size; those two wants fight, so test early.
+**Settled.** The blocker here — raylib's default font being ASCII-only, so
+**Niðavellir** could not render its eth, which is load-bearing lore per ADR-001
+— is closed. `fnt_body` (Spectral, OFL) ships in `assets/fonts/`, baked at 64px
+over ASCII + Latin-1 Supplement + Latin Extended-A, so ð þ æ ø đ and the macrons
+all render. Everything goes through `ui.text_at`; nothing calls raylib's text
+procs directly.
+
+Spectral was chosen because it is drawn for screens and holds at 16–18px on a
+near-black ground, where the more atmospheric candidates (EB Garamond) go thin.
+The Norse/blackletter want is not abandoned — it belongs on a **display** face
+used only for zone names and the title, where legibility at HUD size is not a
+constraint. Cinzel is the standing candidate; the slot is `fnt_display`, and
+`assets.Fonts` takes a second face without anything else changing.

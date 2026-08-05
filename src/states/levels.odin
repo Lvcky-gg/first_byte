@@ -22,10 +22,14 @@ Level_Info :: struct {
 
 // Indexed by State_Id; non-level ids stay zeroed and are never read.
 levels := [app.State_Id]Level_Info {
-	.None      = {},
-	.Main_Menu = {},
-	.Options   = {},
-	.Pause     = {},
+	.None         = {},
+	.Main_Menu    = {},
+	.Options      = {},
+	.Pause        = {},
+	.Save_Slots   = {},
+	.Class_Select = {},
+	.Creation     = {},
+	.Cutscene     = {},
 	.Bridge = {
 		name = "The Bridge",
 		epithet = "Gate of Gjallarhorn",
@@ -50,7 +54,7 @@ levels := [app.State_Id]Level_Info {
 		exits = {.Forge_Heart, .Cathedral, .None, .None, .None},
 	},
 	.Forge_Heart = {
-		name = "The Forge-Heart of Nidavellir",
+		name = "The Forge-Heart of Niðavellir",
 		epithet = "the central lung",
 		fiction = "Molten dwarven halls. Bare metal, holy, dangerous. The Free Smiths' stronghold-in-exile.",
 		boss = "the Mastersmith's Anvil",

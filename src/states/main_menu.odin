@@ -18,7 +18,7 @@ Menu_Item :: struct {
 @(private = "file")
 menu: struct {
 	cursor: int,
-	items:  [4]Menu_Item,
+	items:  [5]Menu_Item,
 	count:  int,
 	embers: ui.Embers,
 	seal:   f32, // seconds since enter; the seal fades up on it
@@ -38,11 +38,35 @@ menu_enter :: proc(g: ^app.Game) {
 	menu.seal = 0
 	menu.embers.ready = false
 
-	menu.items[0] = {"NEW DESCENT", true, proc(g: ^app.Game) {app.goto_state(g, .Bridge)}}
-	menu.items[1] = {"CONTINUE", false, nil} // no save system yet
-	menu.items[2] = {"OPTIONS", true, proc(g: ^app.Game) {app.push_state(g, .Options)}}
-	menu.items[3] = {"ABANDON", true, proc(g: ^app.Game) {app.quit_game(g)}}
-	menu.count = 4
+	// Re-read the slots on every return to the title: a descent may have been
+	// created, advanced or unmade since the last time this screen was drawn.
+	app.refresh_slots(g)
+	have_saves := app.any_save_exists(g)
+
+	menu.items[0] = {"NEW DESCENT", true, proc(g: ^app.Game) {app.goto_state(g, .Class_Select)}}
+	menu.items[1] = {"CONTINUE", have_saves, continue_newest}
+	menu.items[2] = {"DESCENTS", true, proc(g: ^app.Game) {app.goto_state(g, .Save_Slots)}}
+	menu.items[3] = {"OPTIONS", true, proc(g: ^app.Game) {app.push_state(g, .Options)}}
+	menu.items[4] = {"ABANDON", true, proc(g: ^app.Game) {app.quit_game(g)}}
+	menu.count = 5
+
+	// start the cursor on Continue when there is something to continue -- the
+	// player who has a run in progress almost always wants it
+	if have_saves do menu.cursor = 1
+}
+
+// Loads the most recently written slot and drops the player back where they
+// stopped. A save whose location is not a level (an old file, or one written
+// mid-flow) falls back to the Bridge rather than refusing to load.
+@(private = "file")
+continue_newest :: proc(g: ^app.Game) {
+	slot := app.newest_slot(g)
+	if slot < 0 do return
+	if !app.load_from_slot(g, slot) do return
+
+	dest := g.world.location
+	if !app.is_level(dest) do dest = .Bridge
+	app.goto_state(g, dest)
 }
 
 menu_update :: proc(g: ^app.Game, dt: f32) {

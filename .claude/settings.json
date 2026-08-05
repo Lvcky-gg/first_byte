@@ -19,10 +19,43 @@
       "Bash(grim /tmp/claude-1000/-home-lvcky-first-byte/0215c1e2-75de-4e7f-a639-e9c05ed308be/scratchpad/f5.png)",
       "Bash(magick /tmp/claude-1000/-home-lvcky-first-byte/0215c1e2-75de-4e7f-a639-e9c05ed308be/scratchpad/f5.png -resize 1300x /tmp/claude-1000/-home-lvcky-first-byte/0215c1e2-75de-4e7f-a639-e9c05ed308be/scratchpad/f5_small.png)",
       "Bash(echo \"BUILD_OK=$?\")",
-      "Bash(tools/asset_build.sh doctor *)"
+      "Bash(tools/asset_build.sh doctor *)",
+      "Bash(fc-list : file family style)",
+      "Bash(fc-list : file family)",
+      "Read(//usr/share/fonts/**)",
+      "Bash(timeout 12 curl -sI https://fonts.gstatic.com)",
+      "Bash(echo \"curl_exit=$?\")",
+      "Bash(odin root *)",
+      "Bash(rg -n 'LoadFontEx|LoadFontFromMemory|GenTextureMipmaps :: proc|SetTextureFilter :: proc|UnloadFont ::' __TRACKED_VAR__/vendor/raylib/raylib.odin)",
+      "Bash(rg -rn \"Nidavellir|Niðavellir\" src/ art_src/ tools/ .claude/)",
+      "Bash(mkdir -p art_src/fonts)",
+      "Bash(cp __TRACKED_VAR__/Spectral.ttf art_src/fonts/fnt_body.ttf)",
+      "Bash(timeout 30 curl -sfL \"https://raw.githubusercontent.com/google/fonts/main/ofl/spectral/OFL.txt\" -o art_src/fonts/OFL-fnt_body.txt)",
+      "Bash(tools/asset_build.sh fonts *)",
+      "Bash(./fontcheck)",
+      "Bash(timeout 900 blender -b --python-exit-code 1 -P /tmp/claude-1000/-home-lvcky-first-byte/08447996-21ae-4b3f-9c2b-c82ffa165102/scratchpad/obj_to_blend.py -- --in art_src/models/characters/placeholder_char.OBJ --out art_src/models/characters/chr_placeholder.blend --tris 25000 --height 1.8 --name placeholder)",
+      "Bash(timeout 900 tools/asset_build.sh models catalog)",
+      "Bash(./modelcheck)",
+      "Bash(git check-ignore *)",
+      "Bash(python3 tools/gen_catalog.py --check)",
+      "Bash(tools/asset_build.sh)",
+      "Bash(python3 -m json.tool assets/cutscenes/cut_prologue.json)",
+      "Read(//usr/lib/odin/core/encoding/json/**)",
+      "Bash(grep -n \"^make_directory ::\\\\|^write_entire_file ::\\\\|^read_entire_file ::\\\\|^get_env ::\\\\|^exists ::\\\\|^is_dir ::\" /usr/lib/odin/core/os/*.odin | head -20; echo \"=== time ===\"; grep -n \"^now ::\\\\|^to_unix_seconds ::\" /usr/lib/odin/core/time/*.odin | head -5)",
+      "Read(//usr/lib/odin/core/time/**)",
+      "Bash(sed -i 's/\\\\bmake\\\\./sheet./g; s/^make: struct {/sheet: struct {/' src/states/creation.odin)",
+      "Bash(sed -i 's/^\\\\t\\\\tst.iron += 0 \\\\/\\\\/ gifts do not move stats; they move what you carry\\\\n//' src/states/creation.odin)",
+      "Bash(python3 tools/gen_catalog.py)",
+      "Bash(sed -n '/audio\\\\/vo\\\\/ --/,/^\\\\/\\\\/ cutscenes/p' src/assets/catalog.odin)",
+      "Bash(./tour)",
+      "Bash(ln -sfn /home/lvcky/first_byte/assets assets)",
+      "Bash(rm -f *.png)",
+      "Bash(tools/asset_build.sh catalog *)",
+      "Bash(rm -f ~/.local/share/bare_metal/*.json)"
     ],
     "additionalDirectories": [
-      "/home/lvcky/first_byte"
+      "/home/lvcky/first_byte",
+      "/home/lvcky/.local/share/bare_metal"
     ]
   }
 }

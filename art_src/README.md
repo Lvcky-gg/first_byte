@@ -14,6 +14,7 @@ Never hand-edit anything under `assets/`. It is generated and will be overwritte
 | `concept/` | concept art, prompts, refs, mood boards | nothing (reference only) |
 | `models/` | `.blend` files — one per subject | `assets/models/*.glb` |
 | `textures/` | high-res source maps, `.kra`/`.xcf` | `assets/textures/*.png` |
+| `fonts/` | `.ttf`/`.otf` + their licences | `assets/fonts/*.ttf` (copied) |
 | `audio/vo/scripts/` | VO line scripts (`.tsv`) | `assets/audio/vo/*.ogg` |
 | `audio/vo/` | rendered/recorded takes | ″ |
 | `audio/music/` | stems, project files, renders | `assets/audio/music/*.ogg` |
@@ -36,6 +37,7 @@ Never hand-edit anything under `assets/`. It is generated and will be overwritte
 | `mus_` | music | `mus_cathedral_explore` |
 | `sfx_` | sound effects | `sfx_sword_swing_heavy_03` |
 | `cut_` | cutscenes | `cut_prologue` |
+| `fnt_` | fonts, named by role not by typeface | `fnt_body`, `fnt_display` |
 
 Zone slugs (must match `src/states/levels.odin`): `bridge`, `cathedral`, `wilds`,
 `forge_heart`, `silent_catch`, `leak`, `well`, `first_byte`.

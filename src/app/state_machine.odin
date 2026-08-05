@@ -13,6 +13,13 @@ State_Id :: enum u8 {
 	Options,
 	Pause,
 
+	// The new-descent flow, in the order the player walks it. These sit before
+	// the levels because `is_level` is a range check on the ordering below.
+	Save_Slots,
+	Class_Select,
+	Creation,
+	Cutscene,
+
 	// --- levels: keep contiguous, `is_level` depends on the ordering ---
 	Bridge,
 	Cathedral,

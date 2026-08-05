@@ -12,16 +12,25 @@ Game :: struct {
 	sm:      State_Machine,
 	states:  [State_Id]State,
 	world:   World,
+	// which save file the current descent belongs to; -1 until a character is
+	// created or loaded, which is what makes autosave know where to write.
+	slot:    int,
+	slots:   [SAVE_SLOTS]Slot_Info, // refreshed whenever the menus need it
 }
 
-// World is everything that survives leaving a level. Currently a stub; this is
-// where Bytes, Debt, degree, covenant and world flags will live.
+// World is everything that survives leaving a level, and everything the save
+// file has to preserve. This is where covenant standing and the rest of the
+// world flags will land.
 World :: struct {
-	bytes:  int,
-	debt:   int, // hidden from the player by design -- see the doctrine
-	degree: Degree,
+	character: Character,
+	bytes:     int,
+	debt:      int, // hidden from the player by design -- see the doctrine
+	degree:    Degree,
 	// which Forges the player has lit; doubles as the "visited" set for now
-	lit:    [State_Id]bool,
+	lit:       [State_Id]bool,
+	// where a reload puts the player back. Written on every save.
+	location:  State_Id,
+	playtime:  f64, // seconds, accumulated in-level only
 }
 
 Degree :: enum u8 {
@@ -34,7 +43,9 @@ Degree :: enum u8 {
 // it back. main wires the two together.
 init :: proc(g: ^Game, register: proc(g: ^Game), initial: State_Id) {
 	g.running = true
+	g.slot = -1 // no descent belongs to a file until one is created or loaded
 	register(g)
+	refresh_slots(g)
 	sm_init(&g.sm, initial)
 	if enter := g.states[initial].enter; enter != nil {
 		enter(g)
@@ -43,6 +54,8 @@ init :: proc(g: ^Game, register: proc(g: ^Game), initial: State_Id) {
 
 update :: proc(g: ^Game, dt: f32) {
 	g.time += dt
+	// playtime is time spent in the world, not time spent in menus
+	if is_level(sm_top(&g.sm)) do g.world.playtime += f64(dt)
 
 	when ODIN_DEBUG {
 		if rl.IsKeyPressed(.F1) {

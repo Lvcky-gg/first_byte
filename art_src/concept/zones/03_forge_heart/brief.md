@@ -1,4 +1,4 @@
-# Concept brief — The Forge-Heart of Nidavellir
+# Concept brief — The Forge-Heart of Niðavellir
 
 **the central lung**
 

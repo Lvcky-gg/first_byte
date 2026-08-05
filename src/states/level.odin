@@ -28,6 +28,11 @@ level_enter :: proc(g: ^app.Game) {
 	level.cursor = 0
 	level.embers.ready = false
 	g.world.lit[id] = true // stands in for lighting the zone's Forge
+
+	// Taking a passage is one of the points the fiction already pauses at, so
+	// it is one of the points the slot is written. There is no manual save.
+	g.world.location = id
+	app.autosave(g)
 }
 
 level_exit :: proc(g: ^app.Game) {

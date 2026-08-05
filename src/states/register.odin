@@ -35,6 +35,40 @@ register :: proc(g: ^app.Game) {
 		draw    = pause_draw,
 	}
 
+	// --- the new-descent flow, in the order it is walked ---
+	g.states[.Save_Slots] = {
+		id     = .Save_Slots,
+		name   = "descents",
+		enter  = save_slots_enter,
+		update = save_slots_update,
+		draw   = save_slots_draw,
+	}
+
+	g.states[.Class_Select] = {
+		id     = .Class_Select,
+		name   = "class select",
+		enter  = class_select_enter,
+		update = class_select_update,
+		draw   = class_select_draw,
+	}
+
+	g.states[.Creation] = {
+		id     = .Creation,
+		name   = "creation",
+		enter  = creation_enter,
+		update = creation_update,
+		draw   = creation_draw,
+	}
+
+	g.states[.Cutscene] = {
+		id     = .Cutscene,
+		name   = "cutscene",
+		enter  = cutscene_enter,
+		exit   = cutscene_exit,
+		update = cutscene_update,
+		draw   = cutscene_draw,
+	}
+
 	for id in app.FIRST_LEVEL ..= app.LAST_LEVEL {
 		g.states[id] = {
 			id     = id,

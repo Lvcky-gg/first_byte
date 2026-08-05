@@ -9,14 +9,23 @@ Textures :: struct {
 	church: rl.Texture2D, // the Church of the First Byte seal (title screen)
 }
 
+// Every font the game owns. One face for now; a display face would slot in
+// beside it as `display` without anything else here changing.
+Fonts :: struct {
+	body: rl.Font,
+}
+
 tex: Textures
+fonts: Fonts
 loaded: bool
 
 // Assets live outside the source tree, so the path depends on where the binary
 // was launched from. Try the layouts we actually ship/run with rather than
 // assuming a working directory.
-@(private)
-load_texture :: proc(rel: cstring) -> rl.Texture2D {
+// Public because data-driven content resolves its own assets: a cutscene shot
+// list names frames and VO lines as strings, and those can only be looked up at
+// runtime. Everything known at compile time still goes through the catalog.
+resolve :: proc(rel: cstring) -> (cstring, bool) {
 	app := rl.GetApplicationDirectory() // has a trailing separator
 	candidates := []cstring {
 		rl.TextFormat("%sassets/%s", app, rel), // binary sits beside assets/
@@ -24,30 +33,95 @@ load_texture :: proc(rel: cstring) -> rl.Texture2D {
 		rl.TextFormat("assets/%s", rel), // launched from the project root
 	}
 	for path in candidates {
-		if rl.FileExists(path) {
-			t := rl.LoadTexture(path)
-			if t.id != 0 {
-				// the seal is 1000x1000 and always drawn smaller; without
-				// mipmaps the fine runework aliases badly when downscaled
-				rl.GenTextureMipmaps(&t)
-				rl.SetTextureFilter(t, .TRILINEAR)
-			}
-			return t
-		}
+		if rl.FileExists(path) do return path, true
 	}
 	rl.TraceLog(.WARNING, rl.TextFormat("ASSET: not found: %s", rel))
+	return "", false
+}
+
+// Returns a zeroed texture when the file is absent -- callers use `has` and
+// draw something else. Cutscene frames are routinely missing while a shot list
+// is being timed against VO long before the art exists.
+load_texture :: proc(rel: cstring) -> rl.Texture2D {
+	path, ok := resolve(rel)
+	if ok {
+		t := rl.LoadTexture(path)
+		if t.id != 0 {
+			// the seal is 1000x1000 and always drawn smaller; without
+			// mipmaps the fine runework aliases badly when downscaled
+			rl.GenTextureMipmaps(&t)
+			rl.SetTextureFilter(t, .TRILINEAR)
+		}
+		return t
+	}
 	return {}
 }
 
+// The glyph set baked into the atlas. ASCII alone is what the raylib default
+// font gives, and it cannot spell Niðavellir -- the eth is load-bearing lore,
+// since the shibboleth doors turn on whether you can read it. Latin-1
+// Supplement carries ð þ æ ø; Latin Extended-A carries đ and the macrons.
+@(private)
+FONT_RANGES :: [?][2]rune {
+	{0x0020, 0x007E}, // ASCII printable
+	{0x00A0, 0x00FF}, // Latin-1 Supplement -- eth, thorn, ash, o-slash
+	{0x0100, 0x017F}, // Latin Extended-A  -- d-stroke, macrons, ogoneks
+	{0x2010, 0x201F}, // dashes and real quotes
+	{0x2026, 0x2026}, // ellipsis
+}
+
+// raylib bakes one bitmap atlas at a fixed size and scales it per draw. 64 sits
+// just under the largest text in the game (the 72px title, scaled up 1.1x and
+// none the worse) while keeping the atlas cheap for body text scaled down.
+@(private)
+FONT_BAKE_SIZE :: 64
+
+@(private)
+load_font :: proc(rel: cstring, size: i32) -> rl.Font {
+	path, ok := resolve(rel)
+	if !ok do return {}
+
+	cps: [dynamic]rune
+	defer delete(cps)
+	for r in FONT_RANGES {
+		for c := r[0]; c <= r[1]; c += 1 do append(&cps, c)
+	}
+
+	f := rl.LoadFontEx(path, size, raw_data(cps), i32(len(cps)))
+	if !rl.IsFontValid(f) {
+		rl.TraceLog(.WARNING, rl.TextFormat("ASSET: font failed to load: %s", rel))
+		return {}
+	}
+	// body text is drawn as small as 16px off a 64px atlas; without a smooth
+	// filter that downscale is visibly crunchy
+	rl.SetTextureFilter(f.texture, .BILINEAR)
+	return f
+}
+
+// Loaded and unloaded per-scene rather than at boot: VO is per-cutscene and
+// there is no reason to hold every line in memory for a whole session.
+load_sound :: proc(rel: cstring) -> rl.Sound {
+	path, ok := resolve(rel)
+	if !ok do return {}
+	return rl.LoadSound(path)
+}
+
+has_sound :: proc(s: rl.Sound) -> bool {
+	return s.frameCount > 0
+}
+
 load_all :: proc() {
-	tex.church = load_texture("ui/church.png")
+	tex.church = load_texture(Ui_Path[.Church])
+	fonts.body = load_font(Font_Path[.Fnt_Body], FONT_BAKE_SIZE)
 	loaded = true
 }
 
 unload_all :: proc() {
 	if !loaded do return
 	if tex.church.id != 0 do rl.UnloadTexture(tex.church)
+	if fonts.body.texture.id != 0 do rl.UnloadFont(fonts.body)
 	tex = {}
+	fonts = {}
 	loaded = false
 }
 

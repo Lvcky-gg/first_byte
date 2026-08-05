@@ -31,6 +31,12 @@ GROUPS = [
     ("Cutscene_Id", "Cutscene_Path", "cutscenes",    (".json",)),
 ]
 
+# Groups whose assets are named by *data* rather than by code -- a cutscene shot
+# list names its VO line as a string, and that string can only be resolved at
+# runtime. These get a name table and a lookup so the data path still ends at a
+# catalog id instead of at a hand-built file path.
+LOOKUPS = {"Vo_Id": "vo_by_name", "Music_Id": "music_by_name", "Texture_Id": "texture_by_name"}
+
 
 def ada_case(stem):
     """chr_grafted_cantor -> Chr_Grafted_Cantor (Odin's enum-value convention)."""
@@ -48,7 +54,8 @@ def scan(subdir, exts):
             full = os.path.join(dirpath, f)
             rel = os.path.relpath(full, ASSETS).replace(os.sep, "/")
             stem = os.path.splitext(os.path.relpath(full, base))[0]
-            found.append((ada_case(stem), rel))
+            stem = stem.replace(os.sep, "/")
+            found.append((ada_case(stem), rel, stem))
     return sorted(found)
 
 
@@ -63,22 +70,42 @@ def render():
         "",
     ]
     total = 0
+    needs_strings = False
     for type_name, accessor, subdir, exts in GROUPS:
         items = scan(subdir, exts)
         total += len(items)
         L.append(f"// {subdir}/ -- {len(items)} asset(s)")
         L.append(f"{type_name} :: enum {{")
         L.append("\tNone = 0,")
-        for name, _rel in items:
+        for name, _rel, _stem in items:
             L.append(f"\t{name},")
         L.append("}")
         L.append("")
         L.append(f"{accessor} := [{type_name}]cstring {{")
         L.append('\t.None = "",')
-        for name, rel in items:
+        for name, rel, _stem in items:
             L.append(f'\t.{name} = "{rel}",')
         L.append("}")
         L.append("")
+
+        if type_name in LOOKUPS:
+            needs_strings = True
+            fn = LOOKUPS[type_name]
+            table = type_name.replace("_Id", "_Name")
+            L.append(f"{table} := [{type_name}]string {{")
+            L.append('\t.None = "",')
+            for name, _rel, stem in items:
+                L.append(f'\t.{name} = "{stem}",')
+            L.append("}")
+            L.append("")
+            L.append(f"// Resolves a name written in data (a shot list, a table) to a catalog id.")
+            L.append(f"{fn} :: proc(s: string) -> ({type_name}, bool) {{")
+            L.append(f"\tfor name, id in {table} {{")
+            L.append("\t\tif name != \"\" && name == s do return id, true")
+            L.append("\t}")
+            L.append(f"\treturn .None, false")
+            L.append("}")
+            L.append("")
 
     L.append(f"// {total} assets catalogued.")
     L.append("CATALOG_COUNT :: %d" % total)

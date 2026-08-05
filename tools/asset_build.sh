@@ -2,7 +2,7 @@
 # asset_build.sh — the one command that turns art_src/ into assets/.
 #
 #   tools/asset_build.sh                  # everything, incrementally
-#   tools/asset_build.sh models textures  # just those stages
+#   tools/asset_build.sh models fonts     # just those stages
 #   tools/asset_build.sh --force audio    # ignore timestamps
 #   tools/asset_build.sh --final vo       # VO through ElevenLabs, not scratch TTS
 #   tools/asset_build.sh doctor           # what's installed, what's missing
@@ -29,7 +29,7 @@ for a in "$@"; do
     *) STAGES+=("$a") ;;
   esac
 done
-[[ ${#STAGES[@]} -eq 0 ]] && STAGES=(models textures audio vo cutscenes catalog)
+[[ ${#STAGES[@]} -eq 0 ]] && STAGES=(models textures fonts audio vo cutscenes catalog)
 
 has_stage() { local s; for s in "${STAGES[@]}"; do [[ "$s" == "$1" ]] && return 0; done; return 1; }
 newer() { [[ $FORCE == 1 ]] && return 0; [[ ! -f "$2" || "$1" -nt "$2" ]]; }
@@ -88,6 +88,25 @@ if has_stage textures; then
     n=$((n+1))
   done < <(find art_src/textures -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.tga' \) -print0 2>/dev/null)
   echo "  $n texture(s)"
+fi
+
+# --- fonts -------------------------------------------------------------------
+if has_stage fonts; then
+  say "fonts  art_src/fonts -> assets/fonts"
+  n=0
+  mkdir -p assets/fonts
+  # A font needs no conversion, so this stage is a copy -- but it stays a stage
+  # so the one-way rule holds and nobody hand-drops a .ttf into assets/.
+  # The OFL requires the licence travel with the font, so the .txt ships too;
+  # gen_catalog only scans .ttf/.otf, so it stays out of the catalog.
+  while IFS= read -r -d '' src; do
+    out="assets/fonts/$(basename "$src")"
+    newer "$src" "$out" || continue
+    cp "$src" "$out"
+    echo "  $(basename "$src")"
+    n=$((n+1))
+  done < <(find art_src/fonts -type f \( -iname '*.ttf' -o -iname '*.otf' -o -iname '*.txt' \) -print0 2>/dev/null)
+  echo "  $n font file(s)"
 fi
 
 # --- audio -------------------------------------------------------------------

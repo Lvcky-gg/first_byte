@@ -5,14 +5,16 @@
 // launch-location search assets.odin uses.
 package assets
 
-// models/ -- 1 asset(s)
+// models/ -- 2 asset(s)
 Model_Id :: enum {
 	None = 0,
+	Chr_Placeholder,
 	Prp_Pipeline_Test,
 }
 
 Model_Path := [Model_Id]cstring {
 	.None = "",
+	.Chr_Placeholder = "models/chr_placeholder.glb",
 	.Prp_Pipeline_Test = "models/prp_pipeline_test.glb",
 }
 
@@ -23,6 +25,18 @@ Texture_Id :: enum {
 
 Texture_Path := [Texture_Id]cstring {
 	.None = "",
+}
+
+Texture_Name := [Texture_Id]string {
+	.None = "",
+}
+
+// Resolves a name written in data (a shot list, a table) to a catalog id.
+texture_by_name :: proc(s: string) -> (Texture_Id, bool) {
+	for name, id in Texture_Name {
+		if name != "" && name == s do return id, true
+	}
+	return .None, false
 }
 
 // ui/ -- 1 asset(s)
@@ -36,13 +50,15 @@ Ui_Path := [Ui_Id]cstring {
 	.Church = "ui/church.png",
 }
 
-// fonts/ -- 0 asset(s)
+// fonts/ -- 1 asset(s)
 Font_Id :: enum {
 	None = 0,
+	Fnt_Body,
 }
 
 Font_Path := [Font_Id]cstring {
 	.None = "",
+	.Fnt_Body = "fonts/fnt_body.ttf",
 }
 
 // audio/sfx/ -- 0 asset(s)
@@ -61,6 +77,18 @@ Music_Id :: enum {
 
 Music_Path := [Music_Id]cstring {
 	.None = "",
+}
+
+Music_Name := [Music_Id]string {
+	.None = "",
+}
+
+// Resolves a name written in data (a shot list, a table) to a catalog id.
+music_by_name :: proc(s: string) -> (Music_Id, bool) {
+	for name, id in Music_Name {
+		if name != "" && name == s do return id, true
+	}
+	return .None, false
 }
 
 // audio/vo/ -- 5 asset(s)
@@ -82,6 +110,23 @@ Vo_Path := [Vo_Id]cstring {
 	.Vo_Narrator_Prologue_04 = "audio/vo/vo_narrator_prologue_04.ogg",
 }
 
+Vo_Name := [Vo_Id]string {
+	.None = "",
+	.Vo_Cantor_Intro_01 = "vo_cantor_intro_01",
+	.Vo_Narrator_Prologue_01 = "vo_narrator_prologue_01",
+	.Vo_Narrator_Prologue_02 = "vo_narrator_prologue_02",
+	.Vo_Narrator_Prologue_03 = "vo_narrator_prologue_03",
+	.Vo_Narrator_Prologue_04 = "vo_narrator_prologue_04",
+}
+
+// Resolves a name written in data (a shot list, a table) to a catalog id.
+vo_by_name :: proc(s: string) -> (Vo_Id, bool) {
+	for name, id in Vo_Name {
+		if name != "" && name == s do return id, true
+	}
+	return .None, false
+}
+
 // cutscenes/ -- 1 asset(s)
 Cutscene_Id :: enum {
 	None = 0,
@@ -93,5 +138,5 @@ Cutscene_Path := [Cutscene_Id]cstring {
 	.Cut_Prologue = "cutscenes/cut_prologue.json",
 }
 
-// 8 assets catalogued.
-CATALOG_COUNT :: 8
+// 10 assets catalogued.
+CATALOG_COUNT :: 10

@@ -8,7 +8,7 @@ derived. Full conventions: `../art_src/README.md`. Per-discipline guidance:
 |---|---|
 | `tools/asset_build.sh` | everything, incrementally |
 | `tools/asset_build.sh doctor` | what's installed and what's missing |
-| `tools/asset_build.sh models textures audio vo cutscenes catalog` | pick stages |
+| `tools/asset_build.sh models textures fonts audio vo cutscenes catalog` | pick stages |
 | `tools/asset_build.sh --force <stage>` | ignore mtimes |
 | `tools/asset_build.sh --final vo` | ElevenLabs instead of scratch TTS (costs credits) |
 | `tools/new_concept.sh <zone\|character\|prop\|ui\|vfx> <subject>` | open a concept bay + brief |
