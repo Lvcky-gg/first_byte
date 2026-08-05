@@ -23,6 +23,7 @@ Game :: struct {
 // world flags will land.
 World :: struct {
 	character: Character,
+	hp:        int, // current; the cap is derived from Iron via max_hp
 	bytes:     int,
 	debt:      int, // hidden from the player by design -- see the doctrine
 	degree:    Degree,

@@ -20,7 +20,11 @@ import "core:time"
 // Forge, taking a passage, dying -- via `autosave`.
 
 SAVE_SLOTS :: 3
-SAVE_VERSION :: 1
+
+// 1 -> 2: added `hp`. A v1 file has no current-HP field at all, and a missing
+// JSON number unmarshals to 0, which would read as a dead character -- so the
+// migration below fills it from the character's Iron instead of trusting it.
+SAVE_VERSION :: 2
 
 // What the menus need to draw a slot without loading the whole descent.
 Slot_Info :: struct {
@@ -45,6 +49,7 @@ Save_File :: struct {
 	level:     int,
 	stats:     Stats,
 	quench:    int,
+	hp:        int, // since v2
 	bytes:     int,
 	debt:      int,
 	degree:    Degree,
@@ -106,6 +111,7 @@ save_to_slot :: proc(g: ^Game, slot: int) -> bool {
 		level    = c.level,
 		stats    = c.stats,
 		quench   = c.quench,
+		hp       = g.world.hp,
 		bytes    = g.world.bytes,
 		debt     = g.world.debt,
 		degree   = g.world.degree,
@@ -185,6 +191,9 @@ load_from_slot :: proc(g: ^Game, slot: int) -> bool {
 		stats  = sf.stats,
 		quench = sf.quench,
 	}
+	// v1 files carry no hp; anything non-positive means "not recorded", which
+	// for a save that was written while the character was alive means full.
+	g.world.hp = sf.version >= 2 && sf.hp > 0 ? sf.hp : max_hp(g.world.character)
 	g.world.bytes = sf.bytes
 	g.world.debt = sf.debt
 	g.world.degree = sf.degree

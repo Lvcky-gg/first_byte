@@ -111,6 +111,7 @@ begin_descent :: proc(g: ^app.Game, name: string, class: app.Class_Id, gift: app
 		stats  = ci.stats,
 		quench = ci.quench + gi.quench,
 	}
+	g.world.hp = app.max_hp(g.world.character)
 	g.world.bytes = gi.bytes
 	g.world.debt = gi.debt // hidden from the player; only Reading or a Keeper shows it
 	g.world.degree = .Cinder

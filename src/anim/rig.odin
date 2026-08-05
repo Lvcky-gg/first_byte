@@ -208,6 +208,31 @@ blend_into :: proc(r: ^Rig, a, b: []rl.Transform, w: f32, out: []rl.Transform) {
 	for i in 0 ..< r.bones do out[i] = lerp_transform(a[i], b[i], w)
 }
 
+// --- clip windows ------------------------------------------------------------
+
+// A span of a clip during which something is true: i-frames on a roll, and
+// shortly the active frames of an attack's hitbox.
+//
+// Expressed as a FRACTION of the clip, never as frame numbers. Frame numbers
+// are a property of how the clip happened to be exported -- raylib resamples
+// glTF onto a 17 ms tick, so the same animation re-exported at a different
+// authoring rate would silently move every window. Fractions survive that.
+Window :: struct {
+	from: f32, // 0..1 through the clip
+	to:   f32,
+}
+
+window_active :: proc(progress: f32, w: Window) -> bool {
+	return progress >= w.from && progress < w.to
+}
+
+// The window in seconds, for tuning readouts -- designers think in frames and
+// milliseconds, not fractions.
+window_seconds :: proc(r: ^Rig, id: Clip_Id, w: Window) -> (start: f32, dur: f32) {
+	len := clip_length(r, id)
+	return w.from * len, (w.to - w.from) * len
+}
+
 // --- posing ------------------------------------------------------------------
 
 @(private)

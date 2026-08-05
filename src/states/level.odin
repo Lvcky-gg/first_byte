@@ -47,7 +47,11 @@ level_enter :: proc(g: ^app.Game) {
 	g.world.location = id
 	app.autosave(g)
 
-	level.in_3d = arena_load(&level.arena, levels[id].arena)
+	level.in_3d = arena_load(
+		&level.arena,
+		levels[id].arena,
+		f32(app.max_stamina(g.world.character)),
+	)
 	if level.in_3d {
 		// mouse-look owns the pointer while a zone is live
 		rl.DisableCursor()

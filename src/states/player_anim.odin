@@ -29,6 +29,17 @@ BLEND_TO_ROLL :: f32(0.06)
 // Below this the character is standing still as far as animation is concerned.
 RUN_ANIM_SPEED :: f32(0.35)
 
+// B3: the roll's invulnerability window, as a fraction of the roll clip.
+//
+// Deliberately NOT the whole roll. A dodge that is invulnerable from the first
+// frame to the last teaches nothing -- the skill in the genre is the timing,
+// which only exists because the startup and the recovery can both be punished.
+// Souls-ish: a beat of startup, a generous middle, a real recovery tail.
+ROLL_IFRAMES :: anim.Window {
+	from = 0.15,
+	to   = 0.62,
+}
+
 Player_Anim :: struct {
 	rig:       anim.Rig,
 	shader:    rl.Shader,
@@ -138,6 +149,12 @@ player_anim_update :: proc(pa: ^Player_Anim, p: ^Player, model: rl.Model, dt: f3
 	} else {
 		transition(pa, .Idle)
 	}
+
+	// --- i-frames, off clip time ---
+	// Read from the clip's own progress, so retiming or replacing the roll
+	// animation moves the window with it instead of desyncing from it.
+	p.invulnerable =
+		pa.state == .Roll && anim.window_active(player_anim_progress(pa), ROLL_IFRAMES)
 
 	// --- sample, blend, pose ---
 	r := &pa.rig

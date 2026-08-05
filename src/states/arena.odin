@@ -1,6 +1,7 @@
 package states
 
 import "../app"
+import "../anim"
 import "../assets"
 import "../phys"
 import "../ui"
@@ -34,7 +35,9 @@ Arena :: struct {
 	fly:      rl.Camera3D,
 }
 
-arena_load :: proc(a: ^Arena, id: assets.Model_Id) -> bool {
+// `stamina_max` comes from the character; a zone loaded without one (the
+// harnesses, or a debug jump) falls back to the default pool.
+arena_load :: proc(a: ^Arena, id: assets.Model_Id, stamina_max: f32 = 100) -> bool {
 	arena_unload(a)
 	if id == .None do return false
 
@@ -59,8 +62,9 @@ arena_load :: proc(a: ^Arena, id: assets.Model_Id) -> bool {
 		}
 	}
 
-	player_init(&a.p, SPAWN)
+	player_init(&a.p, SPAWN, stamina_max)
 	a.p.yaw = SPAWN_YAW
+	hud_reset()
 	cam_init(&a.cam, SPAWN_YAW)
 	a.fly = a.cam.rl_cam
 	a.loaded = true
@@ -150,6 +154,7 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 	rl.EndMode3D()
 
 	ui.draw_vignette(0.85)
+	hud_draw(g, &a.p, rl.GetFrameTime())
 	draw_zone_banner(g, info, ss)
 
 	when ODIN_DEBUG {
@@ -271,6 +276,29 @@ draw_phys_readout :: proc(a: ^Arena, ss: rl.Vector2) {
 		&y,
 		a.pa.blend < 1 ? ui.COL_TEAL : ui.COL_BONE_DIM,
 	)
+	// the i-frame window in the units it gets tuned in, not as a fraction
+	istart, idur := anim.window_seconds(&a.pa.rig, .Roll, ROLL_IFRAMES)
+	line(
+		rl.TextFormat(
+			"iframe %.0f-%.0fms%s",
+			istart * 1000,
+			(istart + idur) * 1000,
+			a.p.invulnerable ? "  ON" : "",
+		),
+		x,
+		&y,
+		a.p.invulnerable ? ui.COL_TEAL : ui.COL_ASH_TEXT,
+	)
+	y += 8
+	line("-- stamina --", x, &y, ui.COL_ASH_TEXT)
+	line(
+		rl.TextFormat("stam  %.0f / %.0f", a.p.stamina, a.p.stamina_max),
+		x,
+		&y,
+		a.p.exhausted ? ui.COL_BLOOD : ui.COL_BONE_DIM,
+	)
+	if a.p.exhausted do line("EXHAUSTED", x, &y, ui.COL_BLOOD)
+	if a.p.sprinting do line("sprinting", x, &y, ui.COL_EMBER)
 	y += 8
 	line("[F2] colliders  [F3] free-fly", x, &y, {84, 80, 76, 255})
 }

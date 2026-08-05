@@ -71,7 +71,9 @@
       "Bash(timeout 900 blender -b -P tools/greybox.py -- character chr_player --height 1.8 --boss)",
       "Bash(timeout 900 tools/asset_build.sh models)",
       "Bash(python3 - /home/lvcky/Documents/obsidian/Brain/03_Projects/bare-metal-slice-brief-and-cards.md)",
-      "Bash(echo \"exit=$?\")"
+      "Bash(echo \"exit=$?\")",
+      "Bash(./b34)",
+      "Bash(echo \"build=$?\")"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",

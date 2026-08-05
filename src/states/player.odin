@@ -29,6 +29,18 @@ ROLL_TIME :: f32(0.62) // must be <= the roll clip length, or it cuts
 ROLL_SPEED :: f32(7.2)
 ROLL_END_SPEED :: f32(1.4) // what you are left with on recovery
 
+// B4 -- the stamina economy. Souls rules: stamina gates *actions*, never
+// walking, so an empty bar leaves you shuffling and defenceless rather than
+// frozen. Regen pauses briefly after a spend so that spamming is punished by
+// the pause, not by a smaller number.
+ROLL_COST :: f32(28)
+SPRINT_DRAIN :: f32(16) // per second while actually running
+STAMINA_REGEN :: f32(38) // per second
+REGEN_DELAY :: f32(0.55) // after the last spend
+// Hitting zero locks actions out until this fraction has come back. Without it
+// a player at 1 stamina rolls, lands at 0, and rolls again the next frame.
+EXHAUST_RELEASE :: f32(0.25)
+
 Player :: struct {
 	pos:           Vec3,
 	vel:           Vec3,
@@ -42,6 +54,26 @@ Player :: struct {
 	rolling:       bool,
 	roll_t:        f32, // seconds into the current roll
 	roll_dir:      Vec3, // locked at the moment the roll starts
+	// B3: set from the roll clip's i-frame window, not from a wall clock
+	invulnerable:  bool,
+	// B4
+	stamina:       f32,
+	stamina_max:   f32,
+	exhausted:     bool, // hit zero; locked out until EXHAUST_RELEASE
+	regen_hold:    f32, // seconds left before regen resumes
+	sprinting:     bool,
+}
+
+// Whether the player can pay for an action right now.
+can_act :: proc(p: ^Player, cost: f32) -> bool {
+	return !p.exhausted && p.stamina >= cost
+}
+
+@(private = "file")
+spend :: proc(p: ^Player, cost: f32) {
+	p.stamina = max(p.stamina - cost, 0)
+	p.regen_hold = REGEN_DELAY
+	if p.stamina <= 0 do p.exhausted = true
 }
 
 // Angle of the surface underfoot, in degrees. 0 is flat.
@@ -50,10 +82,35 @@ player_slope :: proc(p: Player) -> f32 {
 	return math.acos(clamp(p.ground_normal.y, -1, 1)) * math.DEG_PER_RAD
 }
 
-player_init :: proc(p: ^Player, at: Vec3) {
+// `stamina_max` comes from the character's Temper stat, so levelling is felt in
+// the bar rather than only in a menu.
+player_init :: proc(p: ^Player, at: Vec3, stamina_max: f32 = 100) {
 	p^ = {}
 	p.pos = at
 	p.capsule = phys.DEFAULT_CAPSULE
+	p.stamina_max = max(stamina_max, 1)
+	p.stamina = p.stamina_max
+}
+
+// Regen, exhaustion release, and the post-spend pause. Separate from movement
+// because it keeps running while the roll owns the controller.
+@(private = "file")
+tick_stamina :: proc(p: ^Player, dt: f32) {
+	// Spend the hold first, then regen with whatever time is left over. Doing
+	// it as an if/else instead throws away the remainder of any frame the hold
+	// expires in, which makes recovery quietly frame-rate dependent.
+	left := dt
+	if p.regen_hold > 0 {
+		used := min(p.regen_hold, left)
+		p.regen_hold -= used
+		left -= used
+	}
+	if left > 0 && p.stamina < p.stamina_max {
+		p.stamina = min(p.stamina + STAMINA_REGEN * left, p.stamina_max)
+	}
+	if p.exhausted && p.stamina >= p.stamina_max * EXHAUST_RELEASE {
+		p.exhausted = false
+	}
 }
 
 // --- camera ------------------------------------------------------------------
@@ -136,6 +193,7 @@ player_update :: proc(
 	scratch: ^[dynamic]i32,
 ) {
 	forward, right := cam_basis(c^)
+	tick_stamina(p, dt)
 
 	wish: Vec3
 	running := false
@@ -144,7 +202,8 @@ player_update :: proc(
 		if rl.IsKeyDown(.S) do wish -= forward
 		if rl.IsKeyDown(.D) do wish += right
 		if rl.IsKeyDown(.A) do wish -= right
-		running = rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT)
+		// sprinting costs stamina, so an exhausted player drops to a walk
+		running = (rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT)) && !p.exhausted
 
 		if rl.IsKeyPressed(.SPACE) && p.grounded && !p.rolling {
 			p.vel.y = JUMP_SPEED
@@ -152,7 +211,8 @@ player_update :: proc(
 		}
 		// Roll commits: it locks its direction on the frame it starts, which is
 		// what makes a dodge readable instead of steerable.
-		if rl.IsKeyPressed(.LEFT_CONTROL) && p.grounded && !p.rolling {
+		if rl.IsKeyPressed(.LEFT_CONTROL) && p.grounded && !p.rolling && can_act(p, ROLL_COST) {
+			spend(p, ROLL_COST)
 			p.rolling = true
 			p.roll_t = 0
 			dir := wish
@@ -193,6 +253,15 @@ player_update :: proc(
 		// speeds, so the body swings round at a fixed rate.
 		want_yaw := math.atan2(wish.x, wish.z)
 		p.yaw = approach_angle(p.yaw, want_yaw, TURN_RATE * dt)
+	}
+
+	// Sprinting only costs while it is actually moving you -- holding shift on
+	// the spot is not exertion.
+	p.sprinting = running && linalg.length2(wish) > 1e-6 && p.grounded
+	if p.sprinting {
+		p.stamina = max(p.stamina - SPRINT_DRAIN * dt, 0)
+		p.regen_hold = REGEN_DELAY
+		if p.stamina <= 0 do p.exhausted = true
 	}
 
 	target := wish * (running ? RUN_SPEED : WALK_SPEED)
