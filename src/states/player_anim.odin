@@ -1,0 +1,173 @@
+package states
+
+import "../anim"
+import rl "vendor:raylib"
+
+// B2: the clip state machine. Decides which clip the player should be in from
+// what the controller is actually doing, and cross-fades rather than cutting.
+//
+// **In-place, not root motion** (the decision the slice brief defers to B2).
+// The greybox clips carry no root translation at all -- `roll` spins the root
+// bone 360 degrees on the spot -- so there is nothing to extract, and the
+// controller already owns every metre the player travels. Attacks may want root
+// motion once real animation is authored; the rule from the pipeline notes is
+// that it must be consistent *per character*, so that would be a whole-rig
+// change, not a per-clip one.
+
+Anim_State :: enum u8 {
+	Idle,
+	Run,
+	Roll,
+}
+
+// Cross-fade lengths, per transition into a state. A roll has to commit
+// instantly or it stops reading as an i-frame window; idle can afford to ease.
+BLEND_TO_IDLE :: f32(0.18)
+BLEND_TO_RUN :: f32(0.12)
+BLEND_TO_ROLL :: f32(0.06)
+
+// Below this the character is standing still as far as animation is concerned.
+RUN_ANIM_SPEED :: f32(0.35)
+
+Player_Anim :: struct {
+	rig:       anim.Rig,
+	shader:    rl.Shader,
+	state:     Anim_State,
+	clip:      anim.Clip_Id,
+	time:      f32,
+	// the clip being faded out of
+	prev:      anim.Clip_Id,
+	prev_time: f32,
+	prev_loop: bool,
+	blend:     f32, // 0 = fully previous, 1 = fully current
+	blend_dur: f32,
+	ready:     bool,
+}
+
+player_anim_load :: proc(pa: ^Player_Anim, model: rl.Model, path: cstring) -> bool {
+	player_anim_unload(pa)
+	if !anim.rig_load(&pa.rig, model, path) do return false
+
+	pa.shader = anim.load_skinning_shader()
+	if !rl.IsShaderValid(pa.shader) {
+		// Without the shader the mesh still draws, just frozen in bind pose --
+		// visibly wrong rather than invisible, which is the right failure.
+		rl.TraceLog(.WARNING, "ANIM: skinning shader failed; character will not deform")
+		anim.rig_unload(&pa.rig)
+		return false
+	}
+	anim.use_skinning(model, pa.shader)
+
+	pa.state = .Idle
+	pa.clip = .Idle
+	pa.prev = .Idle
+	pa.blend = 1
+	pa.ready = true
+	return true
+}
+
+player_anim_unload :: proc(pa: ^Player_Anim) {
+	if pa.ready {
+		anim.rig_unload(&pa.rig)
+		if rl.IsShaderValid(pa.shader) do rl.UnloadShader(pa.shader)
+	}
+	pa^ = {}
+}
+
+@(private = "file")
+clip_for :: proc(s: Anim_State) -> anim.Clip_Id {
+	switch s {
+	case .Idle:
+		return .Idle
+	case .Run:
+		return .Run
+	case .Roll:
+		return .Roll
+	}
+	return .Idle
+}
+
+@(private = "file")
+blend_for :: proc(s: Anim_State) -> f32 {
+	switch s {
+	case .Idle:
+		return BLEND_TO_IDLE
+	case .Run:
+		return BLEND_TO_RUN
+	case .Roll:
+		return BLEND_TO_ROLL
+	}
+	return BLEND_TO_IDLE
+}
+
+@(private = "file")
+loops :: proc(s: Anim_State) -> bool {
+	return s != .Roll
+}
+
+// Starts a cross-fade into `to`, keeping the outgoing clip frozen in time so
+// the fade reads as a blend between two poses rather than two moving clips.
+@(private = "file")
+transition :: proc(pa: ^Player_Anim, to: Anim_State) {
+	if pa.state == to do return
+	pa.prev = pa.clip
+	pa.prev_time = pa.time
+	pa.prev_loop = loops(pa.state)
+	pa.state = to
+	pa.clip = clip_for(to)
+	pa.time = 0
+	pa.blend = 0
+	pa.blend_dur = max(blend_for(to), 0.001)
+}
+
+player_anim_update :: proc(pa: ^Player_Anim, p: ^Player, model: rl.Model, dt: f32) {
+	if !pa.ready do return
+
+	pa.time += dt
+	if pa.blend < 1 {
+		pa.blend = min(pa.blend + dt / pa.blend_dur, 1)
+	}
+
+	// --- pick the state ---
+	// The roll owns the character until its clip finishes; everything else is
+	// read straight off the controller each frame.
+	if p.rolling {
+		transition(pa, .Roll)
+	} else if p.speed > RUN_ANIM_SPEED {
+		transition(pa, .Run)
+	} else {
+		transition(pa, .Idle)
+	}
+
+	// --- sample, blend, pose ---
+	r := &pa.rig
+	anim.sample(r, pa.clip, pa.time, loops(pa.state), r.la)
+	if pa.blend >= 1 {
+		anim.apply(r, model, r.la)
+		return
+	}
+	anim.sample(r, pa.prev, pa.prev_time, pa.prev_loop, r.lb)
+	anim.blend_into(r, r.lb, r.la, pa.blend, r.lo)
+	anim.apply(r, model, r.lo)
+}
+
+// How far through a non-looping clip we are, 0..1. The roll's length is what
+// drives the controller's lunge, so the two cannot drift apart.
+player_anim_progress :: proc(pa: ^Player_Anim) -> f32 {
+	if !pa.ready do return 1
+	len := anim.clip_length(&pa.rig, pa.clip)
+	if len <= 0 do return 1
+	return clamp(pa.time / len, 0, 1)
+}
+
+player_anim_state_name :: proc(pa: ^Player_Anim) -> cstring {
+	switch pa.state {
+	case .Idle:
+		return "idle"
+	case .Run:
+		return "run"
+	case .Roll:
+		return "roll"
+	}
+	return "?"
+}

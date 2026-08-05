@@ -25,6 +25,7 @@ Arena :: struct {
 	loaded:   bool,
 	has_body: bool,
 	p:        Player,
+	pa:       Player_Anim,
 	cam:      Cam,
 	scratch:  [dynamic]i32, // triangle-query buffer, reused every frame
 	// debug (A4)
@@ -51,6 +52,11 @@ arena_load :: proc(a: ^Arena, id: assets.Model_Id) -> bool {
 	if ppath, pok := assets.resolve(assets.Model_Path[.Chr_Player]); pok {
 		a.player = rl.LoadModel(ppath)
 		a.has_body = a.player.meshCount > 0
+		if a.has_body {
+			// A rig that fails to load leaves the model drawing in bind pose --
+			// wrong, but visible, and the warning says why.
+			player_anim_load(&a.pa, a.player, ppath)
+		}
 	}
 
 	player_init(&a.p, SPAWN)
@@ -63,6 +69,7 @@ arena_load :: proc(a: ^Arena, id: assets.Model_Id) -> bool {
 
 arena_unload :: proc(a: ^Arena) {
 	if a.loaded {
+		player_anim_unload(&a.pa)
 		rl.UnloadModel(a.model)
 		if a.has_body do rl.UnloadModel(a.player)
 	}
@@ -90,6 +97,7 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 	if live do cam_look(&a.cam, rl.GetMouseDelta())
 	player_update(&a.p, &a.cam, &a.world, dt, live, &a.scratch)
 	cam_update(&a.cam, &a.world, a.p.pos, dt)
+	player_anim_update(&a.pa, &a.p, a.player, dt)
 
 	// The arena is a box; falling out of it should not be a soft-lock while
 	// there is no death loop yet.
@@ -249,6 +257,20 @@ draw_phys_readout :: proc(a: ^Arena, ss: rl.Vector2) {
 	if a.p.on_wall do line("wall", x, &y, ui.COL_EMBER)
 	if a.p.stepped do line("stepped", x, &y, ui.COL_TEAL)
 	line(rl.TextFormat("tris  %d", len(a.world.tris)), x, &y, ui.COL_ASH_TEXT)
+	y += 8
+	line("-- anim --", x, &y, ui.COL_ASH_TEXT)
+	line(
+		rl.TextFormat("clip  %s %.0f%%", player_anim_state_name(&a.pa), player_anim_progress(&a.pa) * 100),
+		x,
+		&y,
+		ui.COL_BONE_DIM,
+	)
+	line(
+		rl.TextFormat("blend %.2f", a.pa.blend),
+		x,
+		&y,
+		a.pa.blend < 1 ? ui.COL_TEAL : ui.COL_BONE_DIM,
+	)
 	y += 8
 	line("[F2] colliders  [F3] free-fly", x, &y, {84, 80, 76, 255})
 }

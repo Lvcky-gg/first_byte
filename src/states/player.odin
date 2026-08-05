@@ -22,6 +22,13 @@ GRAVITY :: f32(-22)
 JUMP_SPEED :: f32(6.4)
 TURN_RATE :: f32(14) // how fast the body swings to face the move direction
 
+// The roll. B2 only owns the *state*; the i-frames that make it a dodge are
+// B3. It moves the character because the clip does not -- see the in-place
+// decision in player_anim.odin.
+ROLL_TIME :: f32(0.62) // must be <= the roll clip length, or it cuts
+ROLL_SPEED :: f32(7.2)
+ROLL_END_SPEED :: f32(1.4) // what you are left with on recovery
+
 Player :: struct {
 	pos:           Vec3,
 	vel:           Vec3,
@@ -31,7 +38,10 @@ Player :: struct {
 	ground_normal: Vec3,
 	stepped:       bool,
 	on_wall:       bool,
-	speed:         f32, // horizontal, for the readout and later for animation
+	speed:         f32, // horizontal, drives the animation state machine
+	rolling:       bool,
+	roll_t:        f32, // seconds into the current roll
+	roll_dir:      Vec3, // locked at the moment the roll starts
 }
 
 // Angle of the surface underfoot, in degrees. 0 is flat.
@@ -136,9 +146,44 @@ player_update :: proc(
 		if rl.IsKeyDown(.A) do wish -= right
 		running = rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT)
 
-		if rl.IsKeyPressed(.SPACE) && p.grounded {
+		if rl.IsKeyPressed(.SPACE) && p.grounded && !p.rolling {
 			p.vel.y = JUMP_SPEED
 			p.grounded = false
+		}
+		// Roll commits: it locks its direction on the frame it starts, which is
+		// what makes a dodge readable instead of steerable.
+		if rl.IsKeyPressed(.LEFT_CONTROL) && p.grounded && !p.rolling {
+			p.rolling = true
+			p.roll_t = 0
+			dir := wish
+			if linalg.length2(dir) < 1e-6 do dir = {math.sin(p.yaw), 0, math.cos(p.yaw)}
+			p.roll_dir = linalg.normalize(dir)
+			p.yaw = math.atan2(p.roll_dir.x, p.roll_dir.z)
+		}
+	}
+
+	// --- roll owns movement while it runs ---
+	if p.rolling {
+		p.roll_t += dt
+		if p.roll_t >= ROLL_TIME {
+			p.rolling = false
+		} else {
+			// ease out, so the roll lands rather than stopping dead
+			k := 1 - (p.roll_t / ROLL_TIME)
+			speed := ROLL_END_SPEED + (ROLL_SPEED - ROLL_END_SPEED) * k * k
+			p.vel.x = p.roll_dir.x * speed
+			p.vel.z = p.roll_dir.z * speed
+			p.vel.y += GRAVITY * dt
+
+			r := phys.move(w, p.pos, p.vel, p.capsule, dt, scratch)
+			p.pos = r.position
+			p.vel = r.velocity
+			p.grounded = r.grounded
+			p.ground_normal = r.grounded ? r.ground_normal : phys.UP
+			p.stepped = r.stepped
+			p.on_wall = r.hit_wall
+			p.speed = linalg.length(Vec3{p.vel.x, 0, p.vel.z})
+			return
 		}
 	}
 

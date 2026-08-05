@@ -205,7 +205,9 @@ def build_body(h, name):
 
 
 CLIPS = {
-    # frame -> {bone: (rx, ry, rz) in degrees}. Sparse poses, linear-sampled.
+    # frame -> {bone: (rx, ry, rz)} in degrees, or (rx, ry, rz, lx, ly, lz) to
+    # also key the bone's location (bone-local metres; for `root`, +Z is up).
+    # Sparse poses, linear-sampled.
     "idle": (40, {
         0:  {"spine": (2, 0, 0), "upperarm.L": (0, 0, 6), "upperarm.R": (0, 0, -6)},
         20: {"spine": (4, 0, 0), "upperarm.L": (0, 0, 9), "upperarm.R": (0, 0, -9),
@@ -220,14 +222,29 @@ CLIPS = {
         20: {"thigh.L": (30, 0, 0), "shin.L": (-40, 0, 0), "thigh.R": (-25, 0, 0),
              "upperarm.L": (-35, 0, 8), "upperarm.R": (35, 0, -8), "spine": (10, 0, 0)},
     }),
+    # The root sits between the feet, so tumbling around it alone drives the
+    # whole body underground for the middle of the roll. The vertical lift is
+    # c*(1-cos t) with c ~ the body's centre height, which keeps the tumble
+    # centred on the character instead of on the floor. Horizontal travel is
+    # still the controller's job -- this is a lift, not root motion.
     "roll": (24, {
-        0:  {"root": (0, 0, 0)},
-        6:  {"root": (-120, 0, 0), "spine": (25, 0, 0), "thigh.L": (60, 0, 0),
-             "thigh.R": (60, 0, 0)},
-        14: {"root": (-300, 0, 0), "spine": (30, 0, 0), "thigh.L": (70, 0, 0),
-             "thigh.R": (70, 0, 0)},
-        20: {"root": (-360, 0, 0), "spine": (10, 0, 0)},
-        24: {"root": (-360, 0, 0)},
+        0:  {"root": (0, 0, 0, 0, 0, 0.000)},
+        3:  {"root": (-54, 0, 0, 0, 0, 0.371), "spine": (15, 0, 0),
+             "thigh.L": (40, 0, 0), "thigh.R": (40, 0, 0)},
+        5:  {"root": (-90, 0, 0, 0, 0, 0.900), "spine": (25, 0, 0),
+             "thigh.L": (60, 0, 0), "thigh.R": (60, 0, 0)},
+        7:  {"root": (-126, 0, 0, 0, 0, 1.429), "spine": (30, 0, 0),
+             "thigh.L": (70, 0, 0), "thigh.R": (70, 0, 0)},
+        10: {"root": (-180, 0, 0, 0, 0, 1.800), "spine": (30, 0, 0),
+             "thigh.L": (70, 0, 0), "thigh.R": (70, 0, 0)},
+        13: {"root": (-234, 0, 0, 0, 0, 1.429), "spine": (30, 0, 0),
+             "thigh.L": (70, 0, 0), "thigh.R": (70, 0, 0)},
+        15: {"root": (-270, 0, 0, 0, 0, 0.900), "spine": (25, 0, 0),
+             "thigh.L": (55, 0, 0), "thigh.R": (55, 0, 0)},
+        17: {"root": (-306, 0, 0, 0, 0, 0.371), "spine": (15, 0, 0),
+             "thigh.L": (35, 0, 0), "thigh.R": (35, 0, 0)},
+        20: {"root": (-360, 0, 0, 0, 0, 0.000), "spine": (10, 0, 0)},
+        24: {"root": (-360, 0, 0, 0, 0, 0.000)},
     }),
     "attack_light_1": (26, {
         0:  {"chest": (0, 0, -10), "upperarm.R": (-20, 0, -10)},
@@ -272,12 +289,18 @@ def build_clips(arm):
             arm.animation_data.action_slot = slot
 
         touched = {b for pose in poses.values() for b in pose}
+        # A bone keyed for location on any frame must be keyed on every frame of
+        # the clip, or Blender holds the last value into frames that meant rest.
+        moved = {b for pose in poses.values() for b, v in pose.items() if len(v) > 3}
         for frame, pose in sorted(poses.items()):
             for bone in touched:
                 pb = arm.pose.bones[bone]
-                rot = pose.get(bone, (0, 0, 0))
-                pb.rotation_euler = [math.radians(a) for a in rot]
+                v = pose.get(bone, (0, 0, 0))
+                pb.rotation_euler = [math.radians(a) for a in v[:3]]
                 pb.keyframe_insert("rotation_euler", frame=frame)
+                if bone in moved:
+                    pb.location = Vector(v[3:6]) if len(v) > 3 else Vector((0, 0, 0))
+                    pb.keyframe_insert("location", frame=frame)
         act.frame_end = end
 
     arm.animation_data.action = None
