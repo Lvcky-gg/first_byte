@@ -167,6 +167,48 @@ def add_sockets(arm):
     return made, missing
 
 
+def trim_action(action, start, end):
+    """Keep frames [start, end] and slide them back to 1.
+
+    Mixamo's clips are whole performances: "Stand To Roll" spends its first 12
+    frames standing and its last 17 standing back up, so the dodge is a third of
+    a 2.4 s clip. Every frame is keyed, so trimming is a delete and a shift.
+    """
+    for fc in action_fcurves(action):
+        pts = fc.keyframe_points
+        for i in range(len(pts) - 1, -1, -1):
+            if pts[i].co.x < start - 0.001 or pts[i].co.x > end + 0.001:
+                pts.remove(pts[i])
+        for kp in pts:
+            for h in (kp.co, kp.handle_left, kp.handle_right):
+                h.x -= start - 1
+        fc.update()
+    action.frame_end = end - start + 1
+
+
+def retime_action(action, factor):
+    """Compress the clip in time. factor > 1 plays it faster."""
+    if abs(factor - 1.0) < 1e-9:
+        return
+    for fc in action_fcurves(action):
+        for kp in fc.keyframe_points:
+            for h in (kp.co, kp.handle_left, kp.handle_right):
+                h.x = 1.0 + (h.x - 1.0) / factor
+        fc.update()
+    action.frame_end = 1.0 + (action.frame_end - 1.0) / factor
+
+
+def parse_per_clip(values, cast):
+    """--opt clip=value, repeatable."""
+    out = {}
+    for v in values or []:
+        if "=" not in v:
+            sys.exit(f"expected clip=value, got '{v}'")
+        k, _, raw = v.partition("=")
+        out[k.strip().lower()] = cast(raw.strip())
+    return out
+
+
 def scale_action_locations(action, factor):
     """Rescale every location channel in an action.
 
@@ -339,12 +381,27 @@ def main():
                          "(default: the --out file, if it already exists)")
     ap.add_argument("--keep-mixamo-material", action="store_true",
                     help="use whatever Mixamo returned instead of the .blend's")
+    ap.add_argument("--trim", action="append", metavar="CLIP=START-END",
+                    help="keep only these frames, e.g. --trim roll=13-55")
+    ap.add_argument("--speed", action="append", metavar="CLIP=FACTOR",
+                    help="play a clip faster, e.g. --speed roll=1.7")
     args = ap.parse_args(argv_after_ddash())
 
     # Read the material source before anything overwrites it: re-importing on
     # top of an existing character is the normal case, and that file is where
     # the material lives.
     mat_src = args.material_from or args.out
+
+    def frame_range(raw):
+        a, _, b = raw.partition("-")
+        return int(a), int(b)
+
+    trims = parse_per_clip(args.trim, frame_range)
+    speeds = parse_per_clip(args.speed, float)
+    for k in list(trims) + list(speeds):
+        if k not in CLIPS:
+            sys.exit(f"--trim/--speed names '{k}', which is not a clip "
+                     f"({', '.join(CLIPS)})")
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = FPS
@@ -464,6 +521,16 @@ def main():
         # Into the same units the baked rest pose is now in, before anything
         # measures or edits the motion.
         scale_action_locations(act, unit_scale)
+
+        # Trim before stripping root motion: the travel being removed should be
+        # the travel inside the kept frames, not the whole performance's.
+        if clip in trims:
+            a, b = trims[clip]
+            trim_action(act, a, b)
+            print(f"  {clip}: trimmed to frames {a}-{b}")
+        if clip in speeds:
+            retime_action(act, speeds[clip])
+            print(f"  {clip}: retimed x{speeds[clip]}")
         # Rebind to the rig we are keeping. The action arrived bound to the
         # animation FBX's own armature, which is about to be deleted -- and the
         # glTF exporter only exports actions it can attribute to a live object,

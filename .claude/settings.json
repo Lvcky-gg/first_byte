@@ -137,7 +137,9 @@
       "Bash(mv \"Standard Run.fbx\" run.fbx)",
       "Bash(mv \"Stand To Roll.fbx\" roll.fbx)",
       "Bash(mv \"Standing Melee Attack Horizontal.fbx\" attack_light_1.fbx)",
-      "Bash(mv \"Stumble Backwards.fbx\" stagger.fbx)"
+      "Bash(mv \"Stumble Backwards.fbx\" stagger.fbx)",
+      "Bash(blender -b art_src/models/characters/chr_runereader.blend --python-expr ' *)",
+      "Bash(blender -b --python-exit-code 1 -P tools/mixamo_import.py -- --rig .asset_cache/mixamo/clips/walk.fbx --clips .asset_cache/mixamo/clips --out art_src/models/characters/chr_runereader.blend --material-from .asset_cache/greybox_backup/chr_runereader.greybox.blend --trim roll=13-55 --speed roll=1.7 --trim stagger=20-70 --speed stagger=1.6 --trim attack_light_1=15-60 --speed attack_light_1=1.5)"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",
