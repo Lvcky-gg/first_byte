@@ -141,12 +141,21 @@
       "Bash(blender -b art_src/models/characters/chr_runereader.blend --python-expr ' *)",
       "Bash(blender -b --python-exit-code 1 -P tools/mixamo_import.py -- --rig .asset_cache/mixamo/clips/walk.fbx --clips .asset_cache/mixamo/clips --out art_src/models/characters/chr_runereader.blend --material-from .asset_cache/greybox_backup/chr_runereader.greybox.blend --trim roll=13-55 --speed roll=1.7 --trim stagger=20-70 --speed stagger=1.6 --trim attack_light_1=15-60 --speed attack_light_1=1.5)",
       "Bash(blender -b --python-exit-code 1 -P tools/mixamo_import.py -- --rig .asset_cache/mixamo/clips/walk.fbx --clips .asset_cache/mixamo/clips --out art_src/models/characters/chr_runereader.blend --material-from .asset_cache/greybox_backup/chr_runereader.greybox.blend --trim roll=13-55 --speed roll=1.7 --trim stagger=20-70 --speed stagger=1.6 --trim attack_light_1=15-60 --speed attack_light_1=1.5 --pin-root jump)",
-      "Bash(rg -n \"GRAVITY|JUMP_SPEED\" src/states/player.odin src/phys/*.odin)"
+      "Bash(rg -n \"GRAVITY|JUMP_SPEED\" src/states/player.odin src/phys/*.odin)",
+      "Bash(rg -n \"COL_|SCREEN_W|SCREEN_H|screen_w\" src/ui/*.odin)",
+      "Bash(cd /home/lvcky/first_byte; sed -n '/--- fonts/,/--- audio/p' tools/asset_build.sh; echo \"=== screen dims + fade in a draw ===\"; rg -n \"GetScreenWidth|fade_col|input.pressed|ui\\\\.\" src/states/main_menu.odin | head -12)",
+      "Bash(git mv *)",
+      "Bash(rg -n \"^nav_|^text_|^screen_size|^fade_col\" src/ui/*.odin)",
+      "Bash(tools/asset_build.sh ui *)",
+      "Bash(cd /home/lvcky/first_byte; ls src/; echo \"=== release main ===\"; ls src/*.odin 2>/dev/null && sed -n '1,60p' src/*.odin | head -70)",
+      "Bash(rm -f splash_*.png)"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",
       "/home/lvcky/.local/share/bare_metal",
-      "/usr/lib/odin/vendor/raylib"
+      "/usr/lib/odin/vendor/raylib",
+      "/home/lvcky/first_byte/tools",
+      "/home/lvcky/first_byte/src"
     ]
   }
 }

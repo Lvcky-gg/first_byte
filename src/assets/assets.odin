@@ -7,6 +7,7 @@ import rl "vendor:raylib"
 // set is known at compile time, so a typo should be a compile error.
 Textures :: struct {
 	church: rl.Texture2D, // the Church of the First Byte seal (title screen)
+	studio: rl.Texture2D, // Irish Red Ales logo (studio screen, before the menu)
 }
 
 // Every font the game owns. One face for now; a display face would slot in
@@ -127,6 +128,7 @@ has_sound :: proc(s: rl.Sound) -> bool {
 
 load_all :: proc() {
 	store.tex.church = load_texture(Ui_Path[.Church])
+	store.tex.studio = load_texture(Ui_Path[.Ui_Studio_Irish_Red_Ales])
 	store.fonts.body = load_font(Font_Path[.Fnt_Body], FONT_BAKE_SIZE)
 	store.loaded = true
 }
@@ -134,6 +136,7 @@ load_all :: proc() {
 unload_all :: proc() {
 	if !store.loaded do return
 	if store.tex.church.id != 0 do rl.UnloadTexture(store.tex.church)
+	if store.tex.studio.id != 0 do rl.UnloadTexture(store.tex.studio)
 	if store.fonts.body.texture.id != 0 do rl.UnloadFont(store.fonts.body)
 	store.tex = {}
 	store.fonts = {}

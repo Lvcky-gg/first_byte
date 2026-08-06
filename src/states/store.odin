@@ -14,6 +14,7 @@ import "../assets"
 // The globals below are POINTERS into a Store, so every call site still reads
 // `menu.cursor` and knows nothing about any of this. `bind` re-points them.
 Store :: struct {
+	splash: Splash_State,
 	menu:  Menu_State,
 	level: Level_State,
 	pick:  Pick_State,
@@ -31,6 +32,7 @@ Store :: struct {
 fallback: Store
 
 store: ^Store
+splash: ^Splash_State
 menu: ^Menu_State
 level: ^Level_State
 pick: ^Pick_State
@@ -43,6 +45,7 @@ opts: ^Options_State
 
 bind :: proc "contextless" (s: ^Store) {
 	store = s
+	splash = &s.splash
 	menu = &s.menu
 	level = &s.level
 	pick = &s.pick

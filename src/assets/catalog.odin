@@ -71,15 +71,17 @@ texture_by_name :: proc(s: string) -> (Texture_Id, bool) {
 	return .None, false
 }
 
-// ui/ -- 1 asset(s)
+// ui/ -- 2 asset(s)
 Ui_Id :: enum {
 	None = 0,
 	Church,
+	Ui_Studio_Irish_Red_Ales,
 }
 
 Ui_Path := [Ui_Id]cstring {
 	.None = "",
 	.Church = "ui/church.png",
+	.Ui_Studio_Irish_Red_Ales = "ui/ui_studio_irish_red_ales.png",
 }
 
 // fonts/ -- 1 asset(s)
@@ -170,5 +172,5 @@ Cutscene_Path := [Cutscene_Id]cstring {
 	.Cut_Prologue = "cutscenes/cut_prologue.json",
 }
 
-// 26 assets catalogued.
-CATALOG_COUNT :: 26
+// 27 assets catalogued.
+CATALOG_COUNT :: 27

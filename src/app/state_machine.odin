@@ -9,6 +9,7 @@ MAX_STACK :: 8
 // pull their content from the level table in `states`.
 State_Id :: enum u8 {
 	None,
+	Splash, // the studio screen, first thing on screen and shown once
 	Main_Menu,
 	Options,
 	Pause,

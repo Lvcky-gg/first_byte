@@ -29,7 +29,7 @@ for a in "$@"; do
     *) STAGES+=("$a") ;;
   esac
 done
-[[ ${#STAGES[@]} -eq 0 ]] && STAGES=(models textures fonts audio vo cutscenes catalog)
+[[ ${#STAGES[@]} -eq 0 ]] && STAGES=(models textures ui fonts audio vo cutscenes catalog)
 
 has_stage() { local s; for s in "${STAGES[@]}"; do [[ "$s" == "$1" ]] && return 0; done; return 1; }
 newer() { [[ $FORCE == 1 ]] && return 0; [[ ! -f "$2" || "$1" -nt "$2" ]]; }
@@ -88,6 +88,24 @@ if has_stage textures; then
     n=$((n+1))
   done < <(find art_src/textures -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.tga' \) -print0 2>/dev/null)
   echo "  $n texture(s)"
+fi
+
+# --- ui ----------------------------------------------------------------------
+if has_stage ui; then
+  say "ui  art_src/ui -> assets/ui"
+  n=0
+  mkdir -p assets/ui
+  # Screen art ships as authored: no ORM packing, no resize. It is a copy for
+  # the same reason fonts are -- so the one-way rule holds and nobody hand-drops
+  # a logo into assets/ where nothing regenerates it.
+  while IFS= read -r -d '' src; do
+    out="assets/ui/$(basename "$src")"
+    newer "$src" "$out" || continue
+    cp "$src" "$out"
+    echo "  $(basename "$src")"
+    n=$((n+1))
+  done < <(find art_src/ui -type f -iname '*.png' -print0 2>/dev/null)
+  echo "  $n ui image(s)"
 fi
 
 # --- fonts -------------------------------------------------------------------

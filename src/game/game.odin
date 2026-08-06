@@ -73,7 +73,7 @@ game_init :: proc() {
 	// Bindings before the machine starts: the main menu reads them on its first
 	// frame, and a missing settings file is a first run, not an error.
 	app.settings_load(&mem.game)
-	app.init(&mem.game, states.register, .Main_Menu)
+	app.init(&mem.game, states.register, .Splash)
 }
 
 @(export)

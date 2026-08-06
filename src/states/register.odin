@@ -11,6 +11,14 @@ register :: proc(g: ^app.Game) {
 		name = "none",
 	}
 
+	g.states[.Splash] = {
+		id     = .Splash,
+		name   = "studio",
+		enter  = splash_enter,
+		update = splash_update,
+		draw   = splash_draw,
+	}
+
 	g.states[.Main_Menu] = {
 		id     = .Main_Menu,
 		name   = "main menu",

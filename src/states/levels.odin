@@ -28,6 +28,7 @@ Level_Info :: struct {
 // Indexed by State_Id; non-level ids stay zeroed and are never read.
 levels := [app.State_Id]Level_Info {
 	.None         = {},
+	.Splash       = {},
 	.Main_Menu    = {},
 	.Options      = {},
 	.Pause        = {},
