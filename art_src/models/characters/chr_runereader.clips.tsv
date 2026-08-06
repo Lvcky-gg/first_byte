@@ -1,0 +1,27 @@
+# Clip recipe for chr_runereader. Read automatically by tools/mixamo_import.py
+# whenever it writes this character, so the retimes are not something anyone has
+# to remember on the command line. Same shape as the VO and cutscene tables:
+# content is a row, the tool is shared.
+#
+# Mixamo clips are whole performances at whatever length the mocap ran. These
+# columns cut them down to what the game's timing is tuned for -- greybox's
+# lengths, which ADR-005's i-frame window and the controller both assume.
+#
+#   trim   FIRST-LAST frames to keep, before retiming. `-` keeps all.
+#   speed  playback multiplier baked into the clip. `-` is 1.0.
+#   pin    yes = zero the root's translation, VERTICAL INCLUDED.
+#
+# `pin` is only right when the controller already applies that motion. The jump
+# is the one case: JUMP_SPEED and gravity move the character, so a clip that
+# also leaps draws it above the capsule that actually collides.
+#
+# clip	trim	speed	pin	note
+clip	trim	speed	pin	note
+idle	-	-	no	3.04s loop, left alone
+walk	-	-	no	1.21s, the first clip imported
+run	-	-	no	0.78s, close to greybox's 0.68s
+jump	13-45	1.6	yes	0.71s; airtime is only 0.58s, so the arc has to fit it
+roll	13-55	1.7	no	2.41s -> 0.85s; greybox was 0.82s and i-frames are a fraction of it
+attack_light_1	15-60	1.5	no	2.45s -> 1.04s
+stagger	20-70	1.6	no	3.38s -> 1.07s, still long; revisit when hit reactions land
+death	-	-	no	2.38s, nothing drives it yet

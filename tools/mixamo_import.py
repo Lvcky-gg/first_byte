@@ -209,6 +209,40 @@ def parse_per_clip(values, cast):
     return out
 
 
+def read_recipe(out_path):
+    """`<character>.clips.tsv` beside the .blend: trim / speed / pin per clip.
+
+    The retimes are a property of the character, not of whoever last typed the
+    command. Keeping them on the command line meant a plain re-import silently
+    restored a 2.4 s roll and a jump that leaps above its own collision capsule.
+    """
+    path = os.path.splitext(out_path)[0] + ".clips.tsv"
+    trims, speeds, pinned = {}, {}, set()
+    if not os.path.exists(path):
+        return trims, speeds, pinned, None
+
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            cols = [c.strip() for c in line.split("\t")]
+            clip = cols[0].lower()
+            if clip == "clip":            # header
+                continue
+            if clip not in CLIPS:
+                sys.exit(f"{path}: '{clip}' is not a clip ({', '.join(CLIPS)})")
+            cols += [""] * (4 - len(cols))
+            if cols[1] and cols[1] != "-":
+                a, _, b = cols[1].partition("-")
+                trims[clip] = (int(a), int(b))
+            if cols[2] and cols[2] != "-":
+                speeds[clip] = float(cols[2])
+            if cols[3].lower() in ("yes", "true", "1"):
+                pinned.add(clip)
+    return trims, speeds, pinned, path
+
+
 def scale_action_locations(action, factor):
     """Rescale every location channel in an action.
 
@@ -422,9 +456,15 @@ def main():
         a, _, b = raw.partition("-")
         return int(a), int(b)
 
-    trims = parse_per_clip(args.trim, frame_range)
-    speeds = parse_per_clip(args.speed, float)
-    pinned = {c.strip().lower() for c in args.pin_root}
+    # The recipe file is the default; explicit flags win, so a one-off
+    # experiment does not mean editing the character's table first.
+    trims, speeds, pinned, recipe = read_recipe(args.out)
+    if recipe:
+        print(f"  recipe {os.path.basename(recipe)}: "
+              f"{len(trims)} trim(s), {len(speeds)} retime(s), {len(pinned)} pinned")
+    trims.update(parse_per_clip(args.trim, frame_range))
+    speeds.update(parse_per_clip(args.speed, float))
+    pinned |= {c.strip().lower() for c in args.pin_root}
     for k in list(trims) + list(speeds) + list(pinned):
         if k not in CLIPS:
             sys.exit(f"--trim/--speed names '{k}', which is not a clip "

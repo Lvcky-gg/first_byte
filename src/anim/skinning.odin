@@ -67,6 +67,14 @@ void main()
 // animation almost impossible to read -- a limb swinging through a uniformly
 // coloured silhouette barely changes the image. One hardcoded key direction
 // plus fill is enough to see the motion. It comes out when real lighting lands.
+//
+// It also carries a small emissive term, keyed off how blue a texel is rather
+// than off an emission mask. The Runereader's head is a lit slab of glyphs and
+// it should not go dark when the character does. Measured on the base colour
+// map: only 0.28% of texels are markedly blue (mean rgb 72,100,127) and
+// everything else is warm rag and iron, so blueness isolates the glyphs on its
+// own. A real emission map is the right answer once any character needs one --
+// this costs no asset and no budget.
 @(private)
 SKIN_FS :: `#version 330
 
@@ -79,6 +87,14 @@ uniform vec4 colDiffuse;
 
 out vec4 finalColor;
 
+// How blue a texel must be before it counts as glyph rather than cloth. The
+// band sits above the material's own faint blue-grey and below the brightest
+// glyph, which measured 56/255 of blue excess.
+const float GLOW_LO = 0.055;
+const float GLOW_HI = 0.150;
+const vec3  GLOW_COL = vec3(0.42, 0.72, 1.0);
+const float GLOW_STRENGTH = 0.55;   // faint: it reads in gloom, not in daylight
+
 void main()
 {
     vec4 base = texture(texture0, fragTexCoord)*colDiffuse*fragColor;
@@ -88,7 +104,13 @@ void main()
     float fill = 0.34 + 0.16*fragNormal.y;   // sky above, ground below
     float shade = clamp(fill + 0.72*lambert, 0.0, 1.35);
 
-    finalColor = vec4(base.rgb*shade, base.a);
+    // Added after shading, not before: emission is light the surface makes, so
+    // it must not be dimmed by the light falling on it.
+    float blueness = base.b - max(base.r, base.g);
+    float emissive = smoothstep(GLOW_LO, GLOW_HI, blueness);
+
+    vec3 lit = base.rgb*shade + GLOW_COL*emissive*GLOW_STRENGTH;
+    finalColor = vec4(lit, base.a);
 }
 `
 
