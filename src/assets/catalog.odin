@@ -5,15 +5,17 @@
 // launch-location search assets.odin uses.
 package assets
 
-// models/ -- 18 asset(s)
+// models/ -- 20 asset(s)
 Model_Id :: enum {
 	None = 0,
 	Chr_Candle_Thrall,
 	Chr_Grafted_Cantor,
 	Chr_Grafted_Verger,
+	Chr_Hammerhand,
 	Chr_Placeholder,
 	Chr_Player,
 	Chr_Runereader,
+	Chr_Wireweaver,
 	Env_Cathedral_Arena,
 	Env_Kit_Arch,
 	Env_Kit_Floor_4m,
@@ -33,9 +35,11 @@ Model_Path := [Model_Id]cstring {
 	.Chr_Candle_Thrall = "models/chr_candle_thrall.glb",
 	.Chr_Grafted_Cantor = "models/chr_grafted_cantor.glb",
 	.Chr_Grafted_Verger = "models/chr_grafted_verger.glb",
+	.Chr_Hammerhand = "models/chr_hammerhand.glb",
 	.Chr_Placeholder = "models/chr_placeholder.glb",
 	.Chr_Player = "models/chr_player.glb",
 	.Chr_Runereader = "models/chr_runereader.glb",
+	.Chr_Wireweaver = "models/chr_wireweaver.glb",
 	.Env_Cathedral_Arena = "models/env_cathedral_arena.glb",
 	.Env_Kit_Arch = "models/env_kit_arch.glb",
 	.Env_Kit_Floor_4m = "models/env_kit_floor_4m.glb",
@@ -172,5 +176,5 @@ Cutscene_Path := [Cutscene_Id]cstring {
 	.Cut_Prologue = "cutscenes/cut_prologue.json",
 }
 
-// 27 assets catalogued.
-CATALOG_COUNT :: 27
+// 29 assets catalogued.
+CATALOG_COUNT :: 29

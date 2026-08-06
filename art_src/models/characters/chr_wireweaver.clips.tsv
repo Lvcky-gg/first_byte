@@ -1,0 +1,32 @@
+# Clip recipe for chr_wireweaver. Read automatically by tools/mixamo_import.py
+# whenever it writes this character.
+#
+# Different source clips from the Runereader's, so these frame numbers were
+# profiled from these files rather than copied: head height per frame, cut to
+# the part that is the action rather than the actor standing about before and
+# after it. Targets are greybox's lengths, which ADR-005's i-frame window and
+# the controller both assume.
+#
+#   trim   FIRST-LAST frames to keep, before retiming. `-` keeps all.
+#   speed  playback multiplier baked into the clip. `-` is 1.0.
+#   pin    yes = zero the root's translation, VERTICAL INCLUDED.
+#
+# `@name value` rows are whole-character settings rather than clips.
+#
+# arm_spread rotates both upper arms outward on every clip. Mixamo animates a
+# slim humanoid; this figure is hooded and caped, so at rest the arms press flat
+# into the robe and the whole thing reads as one stiff mass. Tuned by eye
+# against the textured render, not the silhouette -- the silhouette barely
+# changes at any angle, because the cape moves with the arms.
+@arm_spread	25
+#
+# clip	trim	speed	pin	note
+clip	trim	speed	pin	note
+idle	-	-	no	91f; head flat at 1.52, a clean loop
+walk	-	-	no	36f
+run	-	-	no	23f, a tight loop
+jump	7-46	1.9	yes	58f; crouch f10, apex f22-25 (2.01m), lands f40. Controller owns the height
+roll	10-58	1.9	no	77f; tumble bottoms at f34-37 (0.11m). Trimmed hard rather than retimed hard
+attack_light_1	10-52	1.4	no	69f; downward swing, strike dips to 1.18 around f34
+stagger	20-70	1.6	no	borrowed from the Runereader -- neither death clip recovers
+death	-	-	no	111f/3.7s. Long, but nothing drives the death state yet

@@ -39,7 +39,7 @@ import re
 import sys
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 # Must match clip_name in src/anim/rig.odin. A clip not in this set has no
 # Clip_Id to be looked up by, so importing it would be dead weight in the glb.
@@ -115,6 +115,67 @@ def relink_material(meshes, blend_path):
         m.data.materials.clear()
         m.data.materials.append(mat)
     return mat.name
+
+
+def load_mesh_from_blend(path):
+    """Pull the character mesh out of an existing .blend.
+
+    For when there is no "with skin" download to hand. Every animation FBX
+    carries a skeleton already fitted to the uploaded character, so the mesh and
+    the rig can be brought together locally -- what is missing is Mixamo's skin
+    weights, and `skin_auto` stands in for those.
+    """
+    with bpy.data.libraries.load(path) as (src, dst):
+        dst.objects = list(src.objects)
+    out = []
+    for o in dst.objects:
+        if o is None or o.type != "MESH":
+            continue
+        bpy.context.scene.collection.objects.link(o)
+        o.parent = None
+        for mod in list(o.modifiers):
+            if mod.type == "ARMATURE":
+                o.modifiers.remove(mod)
+        out.append(o)
+    return out
+
+
+def skin_auto(meshes, arm):
+    """Bone-heat automatic weights, falling back to envelopes.
+
+    Not as good as Mixamo's own skinning -- this is the deformation that put a
+    crease in the Runereader's neck and sent us to Mixamo in the first place.
+    It exists so a character is playable without waiting on a download, and a
+    later `--rig` that does carry skin replaces it with no other change.
+    """
+    bpy.ops.object.select_all(action="DESELECT")
+    for m in meshes:
+        m.select_set(True)
+        if hasattr(bpy.ops.object, "shade_smooth_by_angle"):
+            bpy.context.view_layer.objects.active = m
+            bpy.ops.object.shade_smooth_by_angle(angle=0.7)
+    for m in meshes:
+        m.select_set(True)
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    try:
+        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+        how = "bone heat"
+    except RuntimeError as e:
+        print(f"  bone heat failed ({e}); falling back to envelopes")
+        bpy.ops.object.parent_set(type="ARMATURE_ENVELOPE")
+        how = "envelope"
+
+    # Spread the hard seam the solve leaves where two limbs meet inside one
+    # closed volume -- a robe with both legs in it is the usual offender.
+    for m in meshes:
+        bpy.ops.object.select_all(action="DESELECT")
+        m.select_set(True)
+        bpy.context.view_layer.objects.active = m
+        bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
+        bpy.ops.object.vertex_group_smooth(group_select_mode="ALL", factor=0.5, repeat=3)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    return how
 
 
 def import_fbx(path):
@@ -217,9 +278,9 @@ def read_recipe(out_path):
     restored a 2.4 s roll and a jump that leaps above its own collision capsule.
     """
     path = os.path.splitext(out_path)[0] + ".clips.tsv"
-    trims, speeds, pinned = {}, {}, set()
+    trims, speeds, pinned, settings = {}, {}, set(), {}
     if not os.path.exists(path):
-        return trims, speeds, pinned, None
+        return trims, speeds, pinned, settings, None
 
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -229,6 +290,10 @@ def read_recipe(out_path):
             cols = [c.strip() for c in line.split("\t")]
             clip = cols[0].lower()
             if clip == "clip":            # header
+                continue
+            # `@name value` rows are whole-character settings rather than clips.
+            if clip.startswith("@"):
+                settings[clip[1:]] = cols[1] if len(cols) > 1 else ""
                 continue
             if clip not in CLIPS:
                 sys.exit(f"{path}: '{clip}' is not a clip ({', '.join(CLIPS)})")
@@ -240,7 +305,7 @@ def read_recipe(out_path):
                 speeds[clip] = float(cols[2])
             if cols[3].lower() in ("yes", "true", "1"):
                 pinned.add(clip)
-    return trims, speeds, pinned, path
+    return trims, speeds, pinned, settings, path
 
 
 def scale_action_locations(action, factor):
@@ -286,6 +351,81 @@ def _flatten(curves, to_world, to_local):
     for fc in curves:
         fc.update()
     return moved
+
+
+def probe_swing_axis(arm, bone_name, outward):
+    """Which local rotation axis swings this arm away from the body, and which way.
+
+    Same reason the root motion probe exists: deriving it from the bone's rest
+    matrix looks right and is not, because the importer reorients bone axes.
+    Rotate a little about each axis and see which one moves the hand outward.
+    `outward` is +1 for the character's left, -1 for the right.
+    """
+    pb = arm.pose.bones[bone_name]
+    ad = arm.animation_data
+    held = ad.action if ad else None
+    if ad:
+        ad.action = None
+    saved_mode = pb.rotation_mode
+    pb.rotation_mode = "XYZ"
+    saved = pb.rotation_euler.copy()
+
+    pb.rotation_euler = (0, 0, 0)
+    bpy.context.view_layer.update()
+    # The elbow, not the shoulder: the shoulder barely moves when the arm swings.
+    base = (arm.matrix_world @ pb.tail).x
+
+    best, best_gain = 0, 0.0
+    for i in range(3):
+        for sign in (1.0, -1.0):
+            e = [0.0, 0.0, 0.0]
+            e[i] = math.radians(15.0) * sign
+            pb.rotation_euler = e
+            bpy.context.view_layer.update()
+            tip = (arm.matrix_world @ pb.tail).x
+            gain = (tip - base) * outward       # positive = moved outward
+            if gain > best_gain:
+                best, best_gain = (i, sign), gain
+    pb.rotation_euler = saved
+    pb.rotation_mode = saved_mode
+    bpy.context.view_layer.update()
+    if ad:
+        ad.action = held
+    return best if best_gain > 0 else None
+
+
+def spread_arms(arm, action, degrees, axes):
+    """Add a constant outward rotation to both upper arms, on every key.
+
+    Mixamo's clips are authored on a slim humanoid. On a hooded, caped figure
+    the arms hang inside the robe and the silhouette becomes one solid mass with
+    no gap -- which reads as awkward long before anyone can say why. A few
+    degrees of spread puts daylight back between arm and body.
+    """
+    for bone_name, (axis, sign) in axes.items():
+        path = f'pose.bones["{bone_name}"].rotation_quaternion'
+        curves = sorted((fc for fc in action_fcurves(action) if fc.data_path == path),
+                        key=lambda fc: fc.array_index)
+        if len(curves) != 4:
+            continue
+        vec = [0.0, 0.0, 0.0]
+        vec[axis] = 1.0
+        delta = Quaternion(Vector(vec), math.radians(degrees) * sign)
+
+        frames = sorted({round(kp.co.x, 5) for fc in curves for kp in fc.keyframe_points})
+        for f in frames:
+            q = Quaternion((curves[0].evaluate(f), curves[1].evaluate(f),
+                            curves[2].evaluate(f), curves[3].evaluate(f)))
+            # Post-multiply: the delta is in the bone's own space, so it adds to
+            # the pose rather than replacing the animation's orientation.
+            out = q @ delta
+            for i, fc in enumerate(curves):
+                for kp in fc.keyframe_points:
+                    if round(kp.co.x, 5) == f:
+                        kp.co.y = out[i]
+                        kp.handle_left.y = kp.handle_right.y = out[i]
+        for fc in curves:
+            fc.update()
 
 
 def probe_location_axes(arm, root_name):
@@ -426,7 +566,13 @@ def strip_root_motion(arm, action, root_name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rig", required=True, help='the "with skin" Mixamo FBX')
+    ap.add_argument("--rig", required=True,
+                    help='the "with skin" Mixamo FBX; may be skinless if '
+                         "--mesh-from supplies the mesh")
+    ap.add_argument("--mesh-from", dest="mesh_from", metavar="BLEND",
+                    help="take the mesh from this .blend and skin it with "
+                         "automatic weights, for when no with-skin download "
+                         "exists yet")
     ap.add_argument("--clips", required=True, help="directory of <clip>.fbx files")
     ap.add_argument("--out", required=True)
     ap.add_argument("--height", type=float, default=1.8)
@@ -441,6 +587,11 @@ def main():
                     help="keep only these frames, e.g. --trim roll=13-55")
     ap.add_argument("--speed", action="append", metavar="CLIP=FACTOR",
                     help="play a clip faster, e.g. --speed roll=1.7")
+    ap.add_argument("--arm-spread", dest="arm_spread", type=float, default=None,
+                    metavar="DEG",
+                    help="rotate both upper arms outward by this much on every "
+                         "clip, so a bulky silhouette keeps a gap between arm "
+                         "and body")
     ap.add_argument("--pin-root", action="append", metavar="CLIP", default=[],
                     help="zero the root's translation entirely, vertical too -- "
                          "for clips whose motion the controller already applies, "
@@ -458,13 +609,18 @@ def main():
 
     # The recipe file is the default; explicit flags win, so a one-off
     # experiment does not mean editing the character's table first.
-    trims, speeds, pinned, recipe = read_recipe(args.out)
+    trims, speeds, pinned, settings, recipe = read_recipe(args.out)
     if recipe:
         print(f"  recipe {os.path.basename(recipe)}: "
               f"{len(trims)} trim(s), {len(speeds)} retime(s), {len(pinned)} pinned")
     trims.update(parse_per_clip(args.trim, frame_range))
     speeds.update(parse_per_clip(args.speed, float))
     pinned |= {c.strip().lower() for c in args.pin_root}
+
+    arm_spread = args.arm_spread
+    if arm_spread is None and settings.get("arm_spread"):
+        arm_spread = float(settings["arm_spread"])
+    arm_spread = arm_spread or 0.0
     for k in list(trims) + list(speeds) + list(pinned):
         if k not in CLIPS:
             sys.exit(f"--trim/--speed names '{k}', which is not a clip "
@@ -478,11 +634,26 @@ def main():
     objs, rig_acts = import_fbx(args.rig)
     arms = [o for o in objs if o.type == "ARMATURE"]
     meshes = [o for o in objs if o.type == "MESH"]
-    if len(arms) != 1 or not meshes:
-        sys.exit(f"--rig must contain one armature and at least one mesh "
-                 f"(got {len(arms)} armatures, {len(meshes)} meshes)")
+    if len(arms) != 1:
+        sys.exit(f"--rig must contain exactly one armature (got {len(arms)})")
     arm = arms[0]
     arm.name = "rig"
+
+    # A skinless --rig is fine as long as the mesh comes from somewhere. Weights
+    # are generated after the transform is flattened, further down.
+    skin_locally = False
+    if not meshes:
+        src = args.mesh_from or args.out
+        if not os.path.exists(src):
+            sys.exit(f"--rig has no mesh and no mesh source to fall back on "
+                     f"(looked for {src}); pass --mesh-from, or download the "
+                     f"character With Skin")
+        meshes = load_mesh_from_blend(src)
+        if not meshes:
+            sys.exit(f"no mesh in {src}")
+        skin_locally = True
+        print(f"  mesh from {os.path.basename(src)} ({len(meshes)}); "
+              f"weights will be generated locally")
 
     # Clips come from --clips and nowhere else. A "with skin" download of an
     # animation works fine as --rig, but it carries that animation too, and
@@ -562,6 +733,31 @@ def main():
         m.matrix_parent_inverse = arm.matrix_world.inverted()
     print(f"  scaled x{k:.4f} -> {args.height} m (clip unit = {unit_scale:.5f} m)")
 
+    # After the flatten, so the solve runs with mesh and rig in the same space.
+    if skin_locally:
+        how = skin_auto(meshes, arm)
+        groups = {g.name for m in meshes for g in m.vertex_groups}
+        missing = [b.name for b in arm.data.bones if b.use_deform and b.name not in groups]
+        print(f"  skinned by {how}: {len(groups)} deform group(s)")
+        if missing:
+            print(f"  note: no weights landed on {', '.join(missing[:6])}")
+
+    # Probed once on the finished rig, then reused for every clip.
+    spread_axes = {}
+    if arm_spread:
+        for side, outward in (("LeftArm", 1.0), ("RightArm", -1.0)):
+            bname = bone(arm, side)
+            if not bname:
+                print(f"  WARNING: no {side} bone; arm spread skipped for it")
+                continue
+            found = probe_swing_axis(arm, bname, outward)
+            if found:
+                spread_axes[bname] = found
+            else:
+                print(f"  WARNING: could not find an outward axis for {side}")
+        if spread_axes:
+            print(f"  arm spread: {arm_spread:g} deg on {len(spread_axes)} arm(s)")
+
     root = bone(arm, "Hips")
     if not root:
         print("  WARNING: no Hips bone; root motion left alone")
@@ -598,6 +794,8 @@ def main():
         if clip in speeds:
             retime_action(act, speeds[clip])
             print(f"  {clip}: retimed x{speeds[clip]}")
+        if spread_axes:
+            spread_arms(arm, act, arm_spread, spread_axes)
         # Rebind to the rig we are keeping. The action arrived bound to the
         # animation FBX's own armature, which is about to be deleted -- and the
         # glTF exporter only exports actions it can attribute to a live object,

@@ -45,7 +45,7 @@ classes := [app.Class_Id]Class_Info {
 		tint = ui.COL_HOT,
 		stats = {iron = 9, temper = 13, edge = 8, charge = 14, reading = 7, grace = 0},
 		quench = 4,
-		model = .Chr_Player, // still the greybox blockout
+		model = .Chr_Wireweaver,
 	},
 	.Runereader = {
 		name = "Runereader",

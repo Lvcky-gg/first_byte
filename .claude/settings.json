@@ -148,7 +148,12 @@
       "Bash(rg -n \"^nav_|^text_|^screen_size|^fade_col\" src/ui/*.odin)",
       "Bash(tools/asset_build.sh ui *)",
       "Bash(cd /home/lvcky/first_byte; ls src/; echo \"=== release main ===\"; ls src/*.odin 2>/dev/null && sed -n '1,60p' src/*.odin | head -70)",
-      "Bash(rm -f splash_*.png)"
+      "Bash(rm -f splash_*.png)",
+      "Bash(rm -f .asset_cache/hunyuan/staged_*.blend)",
+      "Bash(blender -b --python-exit-code 1 -P tools/stage_generated.py -- --in .asset_cache/hunyuan/1a4e4c8495138ededf723c6d58f15bb6.glb --out art_src/models/characters/chr_hammerhand.blend)",
+      "Bash(blender -b --python-exit-code 1 -P tools/stage_generated.py -- --in .asset_cache/hunyuan/840cbe1f849e3443f4812c9f61b41981.glb --out art_src/models/characters/chr_wireweaver.blend)",
+      "Bash(blender -b --python-exit-code 1 -P tools/mixamo_import.py -- --rig .asset_cache/mixamo/clips_wireweaver/idle.fbx --clips .asset_cache/mixamo/clips_wireweaver --mesh-from .asset_cache/hunyuan/chr_wireweaver_mesh.blend --out art_src/models/characters/chr_wireweaver.blend)",
+      "Bash(blender -b art_src/models/characters/chr_wireweaver.blend --python-expr ' *)"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",
