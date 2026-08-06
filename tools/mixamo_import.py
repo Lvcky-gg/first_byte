@@ -43,7 +43,7 @@ from mathutils import Matrix, Vector
 
 # Must match clip_name in src/anim/rig.odin. A clip not in this set has no
 # Clip_Id to be looked up by, so importing it would be dead weight in the glb.
-CLIPS = ("idle", "walk", "run", "roll", "attack_light_1", "stagger", "death")
+CLIPS = ("idle", "walk", "run", "jump", "roll", "attack_light_1", "stagger", "death")
 
 FPS = 30  # tools/greybox.py uses this; see ADR-005 on the 1000/17 resample
 
@@ -300,6 +300,28 @@ def probe_location_axes(arm, root_name):
     return dirs
 
 
+def pin_root(action, root_name):
+    """Zero the root's translation outright, vertical included.
+
+    ADR-005 lets a clip lift the root because a tumble has to leave the floor.
+    A jump is the opposite case: the controller applies JUMP_SPEED and gravity,
+    so the character is already rising. Keeping the clip's own leap on top would
+    draw it well above the capsule that actually collides with the level.
+    """
+    moved = 0.0
+    for path in ("location", f'pose.bones["{root_name}"].location'):
+        curves = _curves(action, path)
+        if not curves:
+            continue
+        for fc in curves:
+            for kp in fc.keyframe_points:
+                moved = max(moved, abs(kp.co.y))
+                kp.co.y = 0.0
+                kp.handle_left.y = kp.handle_right.y = 0.0
+            fc.update()
+    return moved
+
+
 def strip_root_motion(arm, action, root_name):
     """Zero the root's horizontal travel, keep its vertical.
 
@@ -385,6 +407,10 @@ def main():
                     help="keep only these frames, e.g. --trim roll=13-55")
     ap.add_argument("--speed", action="append", metavar="CLIP=FACTOR",
                     help="play a clip faster, e.g. --speed roll=1.7")
+    ap.add_argument("--pin-root", action="append", metavar="CLIP", default=[],
+                    help="zero the root's translation entirely, vertical too -- "
+                         "for clips whose motion the controller already applies, "
+                         "e.g. --pin-root jump")
     args = ap.parse_args(argv_after_ddash())
 
     # Read the material source before anything overwrites it: re-importing on
@@ -398,7 +424,8 @@ def main():
 
     trims = parse_per_clip(args.trim, frame_range)
     speeds = parse_per_clip(args.speed, float)
-    for k in list(trims) + list(speeds):
+    pinned = {c.strip().lower() for c in args.pin_root}
+    for k in list(trims) + list(speeds) + list(pinned):
         if k not in CLIPS:
             sys.exit(f"--trim/--speed names '{k}', which is not a clip "
                      f"({', '.join(CLIPS)})")
@@ -540,7 +567,11 @@ def main():
         if hasattr(arm.animation_data, "action_slot"):
             slot = act.slots[0] if act.slots else act.slots.new(id_type="OBJECT", name="rig")
             arm.animation_data.action_slot = slot
-        if root and not args.keep_root_motion:
+        if root and clip in pinned:
+            moved = pin_root(act, root)
+            print(f"  {clip}: root pinned (removed {moved:.2f} of translation, "
+                  f"vertical included)")
+        elif root and not args.keep_root_motion:
             moved = strip_root_motion(arm, act, root)
             if moved > 0.05:
                 print(f"  {clip}: stripped {moved:.2f} m of root travel "

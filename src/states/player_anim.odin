@@ -18,6 +18,7 @@ Anim_State :: enum u8 {
 	Idle,
 	Walk,
 	Run,
+	Jump,
 	Roll,
 }
 
@@ -26,6 +27,8 @@ Anim_State :: enum u8 {
 BLEND_TO_IDLE :: f32(0.18)
 BLEND_TO_WALK :: f32(0.15)
 BLEND_TO_RUN :: f32(0.12)
+// A jump leaves the ground on one frame; easing into it reads as floating.
+BLEND_TO_JUMP :: f32(0.08)
 BLEND_TO_ROLL :: f32(0.06)
 
 // Below this the character is standing still as far as animation is concerned.
@@ -101,6 +104,8 @@ clip_for :: proc(s: Anim_State) -> anim.Clip_Id {
 		return .Walk
 	case .Run:
 		return .Run
+	case .Jump:
+		return .Jump
 	case .Roll:
 		return .Roll
 	}
@@ -135,6 +140,8 @@ resolve_clip :: proc(r: ^anim.Rig, s: Anim_State) -> anim.Clip_Id {
 		return first_of(r, .Walk, .Run, .Idle)
 	case .Run:
 		return first_of(r, .Run, .Walk, .Idle)
+	case .Jump:
+		return first_of(r, .Jump, .Idle)
 	case .Roll:
 		return first_of(r, .Roll, .Idle, .Walk)
 	}
@@ -150,15 +157,20 @@ blend_for :: proc(s: Anim_State) -> f32 {
 		return BLEND_TO_WALK
 	case .Run:
 		return BLEND_TO_RUN
+	case .Jump:
+		return BLEND_TO_JUMP
 	case .Roll:
 		return BLEND_TO_ROLL
 	}
 	return BLEND_TO_IDLE
 }
 
+// A jump holds on its last frame like a roll does: the clip is a takeoff and a
+// fall, and how long you are in the air is the controller's business, not the
+// clip's. Looping it would restart the takeoff mid-flight.
 @(private = "file")
 loops :: proc(s: Anim_State) -> bool {
-	return s != .Roll
+	return s != .Roll && s != .Jump
 }
 
 // Starts a cross-fade into `to`, keeping the outgoing clip frozen in time so
@@ -188,7 +200,14 @@ player_anim_update :: proc(pa: ^Player_Anim, p: ^Player, model: rl.Model, dt: f3
 	// The roll owns the character until its clip finishes; everything else is
 	// read straight off the controller each frame.
 	if p.rolling {
+		// A roll off a ledge stays a roll; it owns the character until it ends.
 		transition(pa, .Roll)
+	} else if !p.grounded && anim.has_clip(&pa.rig, .Jump) {
+		// Gated on the clip existing so a body without one keeps doing what it
+		// did before jump was a state -- the greybox blockout reads its
+		// airborne pose off speed, and falling back to idle would be a
+		// regression rather than a fallback.
+		transition(pa, .Jump)
 	} else if p.speed > RUN_ANIM_SPEED {
 		transition(pa, .Run)
 	} else if p.speed > WALK_ANIM_SPEED {
@@ -232,6 +251,8 @@ player_anim_state_name :: proc(pa: ^Player_Anim) -> cstring {
 		return "walk"
 	case .Run:
 		return "run"
+	case .Jump:
+		return "jump"
 	case .Roll:
 		return "roll"
 	}
