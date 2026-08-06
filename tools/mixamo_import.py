@@ -39,11 +39,11 @@ import re
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 # Must match clip_name in src/anim/rig.odin. A clip not in this set has no
 # Clip_Id to be looked up by, so importing it would be dead weight in the glb.
-CLIPS = ("idle", "run", "roll", "attack_light_1", "stagger", "death")
+CLIPS = ("idle", "walk", "run", "roll", "attack_light_1", "stagger", "death")
 
 FPS = 30  # tools/greybox.py uses this; see ADR-005 on the 1000/17 resample
 
@@ -83,6 +83,38 @@ def bone(arm, suffix):
         if b.name == suffix or b.name.endswith(":" + suffix):
             return b.name
     return None
+
+
+def relink_material(meshes, blend_path):
+    """Take the material from an existing character .blend, not from Mixamo.
+
+    This runs even when the upload was textured and something came back, because
+    what comes back is generally the base-colour map alone -- Mixamo drops the
+    normal and metallic/roughness maps and re-encodes what it keeps. The .blend
+    still holds all three at the 2048 the budget was set to. Mixamo does not
+    touch UVs, so the original material maps unchanged.
+    """
+    if not os.path.exists(blend_path):
+        return None
+    # Drop whatever came back first. A textured upload returns a material with
+    # the same name, and appending alongside it lands ours as "<name>.001".
+    for m in meshes:
+        m.data.materials.clear()
+    # do_unlink, not a user-count check: the count is not refreshed straight
+    # after clearing the slots, so a plain purge leaves the incoming material
+    # behind and ours appends alongside it as "<name>.001".
+    for mat in list(bpy.data.materials):
+        bpy.data.materials.remove(mat, do_unlink=True)
+    with bpy.data.libraries.load(blend_path) as (src, dst):
+        names = list(src.materials)
+        dst.materials = names[:1]
+    if not dst.materials or dst.materials[0] is None:
+        return None
+    mat = dst.materials[0]
+    for m in meshes:
+        m.data.materials.clear()
+        m.data.materials.append(mat)
+    return mat.name
 
 
 def import_fbx(path):
@@ -135,31 +167,155 @@ def add_sockets(arm):
     return made, missing
 
 
-def strip_root_motion(arm, action, root_name):
-    """Zero horizontal travel on the root bone, keep vertical.
+def scale_action_locations(action, factor):
+    """Rescale every location channel in an action.
 
-    Pose location is in bone-local space, and Mixamo's hips bone points up, so
-    "horizontal" is not simply channels x and z. Convert each key through the
-    bone's rest matrix into armature space, flatten it there, convert back --
-    which is correct whatever orientation the rig happens to use.
+    Applying scale to an armature bakes into the rest pose but leaves pose
+    location values alone, so a clip imported afterwards is read at the wrong
+    unit. Mixamo exports centimetres: without this, 189 native units of walk
+    became 189 metres of travel.
     """
-    path = f'pose.bones["{root_name}"].location'
-    curves = [fc for fc in action_fcurves(action) if fc.data_path == path]
-    curves.sort(key=lambda fc: fc.array_index)
-    if len(curves) != 3:
-        return 0.0
+    if abs(factor - 1.0) < 1e-9:
+        return
+    for fc in action_fcurves(action):
+        if fc.data_path == "location" or fc.data_path.endswith("].location"):
+            for kp in fc.keyframe_points:
+                kp.co.y *= factor
+                kp.handle_left.y *= factor
+                kp.handle_right.y *= factor
+            fc.update()
 
-    m3 = arm.data.bones[root_name].matrix_local.to_3x3()
-    inv = m3.inverted()
 
+def _curves(action, path):
+    cs = sorted((fc for fc in action_fcurves(action) if fc.data_path == path),
+                key=lambda fc: fc.array_index)
+    return cs if len(cs) == 3 else None
+
+
+def _flatten(curves, to_world, to_local):
+    """Zero the horizontal part of a 3-channel location track, keep vertical."""
     frames = sorted({round(kp.co.x, 5) for fc in curves for kp in fc.keyframe_points})
     moved = 0.0
     for f in frames:
         local = Vector((curves[0].evaluate(f), curves[1].evaluate(f), curves[2].evaluate(f)))
-        world = m3 @ local
+        world = to_world(local)
         moved = max(moved, math.hypot(world.x, world.y))
         world.x = world.y = 0.0           # ADR-005: horizontal belongs to the controller
-        flat = inv @ world
+        flat = to_local(world)
+        for i, fc in enumerate(curves):
+            for kp in fc.keyframe_points:
+                if round(kp.co.x, 5) == f:
+                    kp.co.y = flat[i]
+                    kp.handle_left.y = kp.handle_right.y = flat[i]
+    for fc in curves:
+        fc.update()
+    return moved
+
+
+def probe_location_axes(arm, root_name):
+    """Where each of the root bone's local location axes actually points.
+
+    Deriving this from the bone's rest matrix looks right and is not: with the
+    importer's automatic bone orientation, Mixamo's hips came out with its local
+    Z along world *forward*, so the matrix reasoning kept the travel and threw
+    away the bob -- 190 m of slide that the report called 9.57 m of nothing.
+    Posing the bone one axis at a time and measuring is unambiguous.
+    """
+    # The action has to come off first. With it assigned, every view_layer
+    # update re-evaluates it and overwrites the pose being probed, so the
+    # measurements describe the animation rather than the axes.
+    ad = arm.animation_data
+    held_action = ad.action if ad else None
+    held_slot = getattr(ad, "action_slot", None) if ad else None
+    if ad:
+        ad.action = None
+
+    # Measure in WORLD space, not armature space. The FBX importer leaves the
+    # armature carrying a -90 deg X rotation, so armature-Z is world-Y: probing
+    # `pb.matrix` alone calls the forward axis "up", keeps the travel and throws
+    # the bob away. `up` in ADR-005 means up in the level.
+    pb = arm.pose.bones[root_name]
+    saved = pb.location.copy()
+    pb.location = (0, 0, 0)
+    bpy.context.view_layer.update()
+    base = (arm.matrix_world @ pb.matrix).translation.copy()
+
+    dirs = []
+    for i in range(3):
+        v = [0.0, 0.0, 0.0]
+        v[i] = 1.0
+        pb.location = v
+        bpy.context.view_layer.update()
+        dirs.append((arm.matrix_world @ pb.matrix).translation - base)
+
+    pb.location = saved
+    bpy.context.view_layer.update()
+
+    if ad:
+        ad.action = held_action
+        if held_action is not None and held_slot is not None and hasattr(ad, "action_slot"):
+            ad.action_slot = held_slot
+    return dirs
+
+
+def strip_root_motion(arm, action, root_name):
+    """Zero the root's horizontal travel, keep its vertical.
+
+    ADR-005: the controller owns every metre the character travels, but a clip
+    may still lift the root -- a tumble has to leave the floor. So the axis that
+    moves the bone vertically is left completely alone and the other two are
+    flattened.
+
+    Mixamo can put travel on the armature object's own location track as well as
+    the bone's, and an action may carry both.
+    """
+    moved = 0.0
+
+    obj = _curves(action, "location")
+    if obj:
+        moved = max(moved, _flatten(obj, lambda v: v, lambda v: v))
+
+    curves = _curves(action, f'pose.bones["{root_name}"].location')
+    if not curves:
+        return moved
+
+    # Columns are where each local axis actually pushes the bone in world space.
+    # Keeping the "most vertical" axis wholesale is not enough -- no local axis
+    # is purely vertical, so that leaves its horizontal share behind (4.2 m of
+    # sideways slide, measured). Solve for the local values that produce exactly
+    # the original vertical and no horizontal at all.
+    dirs = probe_location_axes(arm, root_name)
+    basis = Matrix(((dirs[0].x, dirs[1].x, dirs[2].x),
+                    (dirs[0].y, dirs[1].y, dirs[2].y),
+                    (dirs[0].z, dirs[1].z, dirs[2].z)))
+    if abs(basis.determinant()) < 1e-9:
+        print(f"  WARNING: root '{root_name}' has a degenerate location basis; "
+              f"leaving {action.name} alone")
+        return moved
+    inv = basis.inverted()
+
+    frames = sorted({round(kp.co.x, 5) for fc in curves for kp in fc.keyframe_points})
+    offsets = {}
+    for f in frames:
+        o = Vector((0.0, 0.0, 0.0))
+        for i in range(3):
+            o += dirs[i] * curves[i].evaluate(f)
+        offsets[f] = o
+        moved = max(moved, math.hypot(o.x, o.y))
+
+    # Vertical gets its *drift* removed, not its motion. A root bone is rarely
+    # perfectly upright -- Mixamo's hips is tilted a couple of degrees -- so a
+    # long forward travel leaks a few percent into world Z, and keeping that
+    # verbatim turned 190 m of walk into a 9 m pogo. Removing the first-to-last
+    # ramp deletes exactly that leak while leaving an arc that starts and ends
+    # on the floor untouched, which is what the roll's lift is.
+    span = frames[-1] - frames[0]
+    rise = offsets[frames[-1]].z - offsets[frames[0]].z
+
+    for f in frames:
+        t = (f - frames[0]) / span if span else 0.0
+        keep_z = offsets[f].z - rise * t
+        flat = inv @ Vector((0.0, 0.0, keep_z))
         for i, fc in enumerate(curves):
             for kp in fc.keyframe_points:
                 if round(kp.co.x, 5) == f:
@@ -178,14 +334,24 @@ def main():
     ap.add_argument("--height", type=float, default=1.8)
     ap.add_argument("--keep-root-motion", action="store_true",
                     help="leave horizontal hip travel in (against ADR-005)")
+    ap.add_argument("--material-from", dest="material_from",
+                    help="take the material from this .blend "
+                         "(default: the --out file, if it already exists)")
+    ap.add_argument("--keep-mixamo-material", action="store_true",
+                    help="use whatever Mixamo returned instead of the .blend's")
     args = ap.parse_args(argv_after_ddash())
+
+    # Read the material source before anything overwrites it: re-importing on
+    # top of an existing character is the normal case, and that file is where
+    # the material lives.
+    mat_src = args.material_from or args.out
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = FPS
     bpy.context.scene.render.fps_base = 1.0
 
     # --- the rigged character -------------------------------------------------
-    objs, _ = import_fbx(args.rig)
+    objs, rig_acts = import_fbx(args.rig)
     arms = [o for o in objs if o.type == "ARMATURE"]
     meshes = [o for o in objs if o.type == "MESH"]
     if len(arms) != 1 or not meshes:
@@ -193,12 +359,28 @@ def main():
                  f"(got {len(arms)} armatures, {len(meshes)} meshes)")
     arm = arms[0]
     arm.name = "rig"
-    for a in bpy.data.actions:
-        a.use_fake_user = True
+
+    # Clips come from --clips and nowhere else. A "with skin" download of an
+    # animation works fine as --rig, but it carries that animation too, and
+    # keeping it exports an extra unnamed clip nothing can look up.
+    for a in rig_acts:
+        bpy.data.actions.remove(a)
 
     name = os.path.splitext(os.path.basename(args.out))[0]
     for m in meshes:
         m.name = name if len(meshes) == 1 else f"{name}_{m.name}"
+
+    bare = all(len(m.data.materials) == 0 or m.data.materials[0] is None for m in meshes)
+    if args.keep_mixamo_material:
+        print("  keeping the material Mixamo returned (normal/ORM maps may be gone)")
+    else:
+        got = relink_material(meshes, mat_src)
+        if got:
+            print(f"  material '{got}' relinked from {mat_src}")
+        elif bare:
+            print(f"  WARNING: mesh has no material and none found in {mat_src}")
+        else:
+            print(f"  note: no material in {mat_src}; keeping Mixamo's")
 
     dropped = strip_leaf_bones(arm)
     print(f"  dropped {len(dropped)} leaf bone(s); {len(arm.data.bones)} remain")
@@ -216,13 +398,45 @@ def main():
     if tall <= 0:
         sys.exit("imported mesh has no height")
     k = args.height / tall
-    if abs(k - 1.0) > 0.001:
-        bpy.ops.object.select_all(action="DESELECT")
-        arm.select_set(True)
-        bpy.context.view_layer.objects.active = arm
-        arm.scale = (k, k, k)
-        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-        print(f"  scaled x{k:.4f} -> {args.height} m")
+
+    # The scale has to be *applied*: raylib does not honour a scaled armature
+    # node the way Blender's own evaluation does, and leaving it on the object
+    # exports a character that renders a hundred times too big -- correct in
+    # Blender, a black wall filling the screen in game.
+    #
+    # Multiply, never assign: the FBX importer routinely lands the armature on a
+    # non-unit scale (Mixamo exports in centimetres), and overwriting that with
+    # the correction factor resizes by whatever the importer already applied.
+    #
+    # `unit_scale` is what one unit of pose location is worth once the rest pose
+    # has been baked, and every clip imported later is multiplied by it.
+    unit_scale = arm.scale.x * k
+    arm.scale = tuple(s * k for s in arm.scale)
+
+    # Flatten the object transform to identity, mesh included. The FBX importer
+    # leaves the armature rotated -90 deg about X, and greybox characters -- the
+    # ones that work -- have an identity armature. Exporting with that rotation
+    # still on the object produces a glb that Blender reads correctly and the
+    # game does not: raylib's own skinning drew the character flat on the floor,
+    # and ours drew it standing with one arm stretched across the level.
+    #
+    # Clearing the parent drops the armature's contribution, so world matrices
+    # are restored afterwards -- the same trap as the glTF import.
+    world = {o: o.matrix_world.copy() for o in [arm] + meshes}
+    for m in meshes:
+        m.parent = None
+        m.matrix_world = world[m]
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in [arm] + meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    for m in meshes:
+        m.parent = arm
+        m.matrix_parent_inverse = arm.matrix_world.inverted()
+    print(f"  scaled x{k:.4f} -> {args.height} m (clip unit = {unit_scale:.5f} m)")
 
     root = bone(arm, "Hips")
     if not root:
@@ -247,6 +461,9 @@ def main():
         act = new_acts[0]
         act.name = clip
         act.use_fake_user = True          # nothing references it until playback
+        # Into the same units the baked rest pose is now in, before anything
+        # measures or edits the motion.
+        scale_action_locations(act, unit_scale)
         # Rebind to the rig we are keeping. The action arrived bound to the
         # animation FBX's own armature, which is about to be deleted -- and the
         # glTF exporter only exports actions it can attribute to a live object,

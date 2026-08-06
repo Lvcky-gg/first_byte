@@ -16,6 +16,7 @@ import rl "vendor:raylib"
 
 Anim_State :: enum u8 {
 	Idle,
+	Walk,
 	Run,
 	Roll,
 }
@@ -23,11 +24,17 @@ Anim_State :: enum u8 {
 // Cross-fade lengths, per transition into a state. A roll has to commit
 // instantly or it stops reading as an i-frame window; idle can afford to ease.
 BLEND_TO_IDLE :: f32(0.18)
+BLEND_TO_WALK :: f32(0.15)
 BLEND_TO_RUN :: f32(0.12)
 BLEND_TO_ROLL :: f32(0.06)
 
 // Below this the character is standing still as far as animation is concerned.
-RUN_ANIM_SPEED :: f32(0.35)
+WALK_ANIM_SPEED :: f32(0.35)
+
+// Walk above / run below. The controller tops out at WALK_SPEED (2.6) without
+// sprint and RUN_SPEED (5.4) with it, so the boundary sits between the two --
+// far enough from both that neither steady state sits on the edge and flickers.
+RUN_ANIM_SPEED :: f32(4.0)
 
 // B3: the roll's invulnerability window, as a fraction of the roll clip.
 //
@@ -90,10 +97,46 @@ clip_for :: proc(s: Anim_State) -> anim.Clip_Id {
 	switch s {
 	case .Idle:
 		return .Idle
+	case .Walk:
+		return .Walk
 	case .Run:
 		return .Run
 	case .Roll:
 		return .Roll
+	}
+	return .Idle
+}
+
+// The clip a state actually plays on *this* body, in order of preference.
+//
+// Bodies are animated incrementally -- the greybox blockout has no walk, and a
+// character part-way through a Mixamo set may have little else. Every state
+// still has to play something, because `anim.sample` returns early on a clip
+// the rig does not have and leaves the pose frozen mid-stride rather than
+// falling back to anything.
+@(private = "file")
+first_of :: proc(r: ^anim.Rig, ids: ..anim.Clip_Id) -> anim.Clip_Id {
+	for id in ids {
+		if anim.has_clip(r, id) do return id
+	}
+	// Last resort: anything at all beats a frozen pose.
+	for id in anim.Clip_Id {
+		if id != .None && anim.has_clip(r, id) do return id
+	}
+	return .Idle
+}
+
+@(private = "file")
+resolve_clip :: proc(r: ^anim.Rig, s: Anim_State) -> anim.Clip_Id {
+	switch s {
+	case .Idle:
+		return first_of(r, .Idle, .Walk, .Run)
+	case .Walk:
+		return first_of(r, .Walk, .Run, .Idle)
+	case .Run:
+		return first_of(r, .Run, .Walk, .Idle)
+	case .Roll:
+		return first_of(r, .Roll, .Idle, .Walk)
 	}
 	return .Idle
 }
@@ -103,6 +146,8 @@ blend_for :: proc(s: Anim_State) -> f32 {
 	switch s {
 	case .Idle:
 		return BLEND_TO_IDLE
+	case .Walk:
+		return BLEND_TO_WALK
 	case .Run:
 		return BLEND_TO_RUN
 	case .Roll:
@@ -125,7 +170,7 @@ transition :: proc(pa: ^Player_Anim, to: Anim_State) {
 	pa.prev_time = pa.time
 	pa.prev_loop = loops(pa.state)
 	pa.state = to
-	pa.clip = clip_for(to)
+	pa.clip = resolve_clip(&pa.rig, to)
 	pa.time = 0
 	pa.blend = 0
 	pa.blend_dur = max(blend_for(to), 0.001)
@@ -146,6 +191,8 @@ player_anim_update :: proc(pa: ^Player_Anim, p: ^Player, model: rl.Model, dt: f3
 		transition(pa, .Roll)
 	} else if p.speed > RUN_ANIM_SPEED {
 		transition(pa, .Run)
+	} else if p.speed > WALK_ANIM_SPEED {
+		transition(pa, .Walk)
 	} else {
 		transition(pa, .Idle)
 	}
@@ -181,6 +228,8 @@ player_anim_state_name :: proc(pa: ^Player_Anim) -> cstring {
 	switch pa.state {
 	case .Idle:
 		return "idle"
+	case .Walk:
+		return "walk"
 	case .Run:
 		return "run"
 	case .Roll:

@@ -28,6 +28,7 @@ FPS :: f32(1000.0 / 17.0)
 Clip_Id :: enum u8 {
 	None = 0,
 	Idle,
+	Walk,
 	Run,
 	Roll,
 	Attack_Light_1,
@@ -35,10 +36,14 @@ Clip_Id :: enum u8 {
 	Death,
 }
 
-// Must match the action names tools/greybox.py writes into the .blend.
+// Must match the action names tools/greybox.py writes into the .blend, and the
+// clip filenames tools/mixamo_import.py accepts. A body that predates a clip
+// simply does not have it -- `has_clip` is the check, and the greybox blockout
+// has no walk.
 clip_name := [Clip_Id]string {
 	.None           = "",
 	.Idle           = "idle",
+	.Walk           = "walk",
 	.Run            = "run",
 	.Roll           = "roll",
 	.Attack_Light_1 = "attack_light_1",
