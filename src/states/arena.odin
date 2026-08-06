@@ -3,6 +3,7 @@ package states
 import "../app"
 import "../anim"
 import "../assets"
+import "../input"
 import "../phys"
 import "../ui"
 import "core:math"
@@ -35,9 +36,15 @@ Arena :: struct {
 	fly:      rl.Camera3D,
 }
 
-// `stamina_max` comes from the character; a zone loaded without one (the
-// harnesses, or a debug jump) falls back to the default pool.
-arena_load :: proc(a: ^Arena, id: assets.Model_Id, stamina_max: f32 = 100) -> bool {
+// `stamina_max` and `body` come from the character; a zone loaded without one
+// (the harnesses, or a debug jump) falls back to the default pool and the
+// greybox body.
+arena_load :: proc(
+	a: ^Arena,
+	id: assets.Model_Id,
+	stamina_max: f32 = 100,
+	body: assets.Model_Id = .Chr_Player,
+) -> bool {
 	arena_unload(a)
 	if id == .None do return false
 
@@ -52,7 +59,7 @@ arena_load :: proc(a: ^Arena, id: assets.Model_Id, stamina_max: f32 = 100) -> bo
 	phys.world_add_model(&a.world, a.model, rl.Matrix(1))
 	phys.world_build(&a.world)
 
-	if ppath, pok := assets.resolve(assets.Model_Path[.Chr_Player]); pok {
+	if ppath, pok := assets.resolve(assets.Model_Path[body]); pok {
 		a.player = rl.LoadModel(ppath)
 		a.has_body = a.player.meshCount > 0
 		if a.has_body {
@@ -98,7 +105,7 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 		}
 	}
 
-	if live do cam_look(&a.cam, rl.GetMouseDelta())
+	if live do cam_look(&a.cam, input.look_delta(dt))
 	player_update(&a.p, &a.cam, &a.world, dt, live, &a.scratch)
 	cam_update(&a.cam, &a.world, a.p.pos, dt)
 	player_anim_update(&a.pa, &a.p, a.player, dt)

@@ -1,5 +1,6 @@
 package app
 
+import "../input"
 import "../ui"
 import rl "vendor:raylib"
 
@@ -12,6 +13,9 @@ Game :: struct {
 	sm:      State_Machine,
 	states:  [State_Id]State,
 	world:   World,
+	// Config, not save data -- see settings.odin. Lives here so a hot reload
+	// keeps the player's bindings along with everything else.
+	settings: Settings,
 	// which save file the current descent belongs to; -1 until a character is
 	// created or loaded, which is what makes autosave know where to write.
 	slot:    int,
@@ -55,6 +59,7 @@ init :: proc(g: ^Game, register: proc(g: ^Game), initial: State_Id) {
 
 update :: proc(g: ^Game, dt: f32) {
 	g.time += dt
+	input.poll(dt) // device tracking and stick-driven menu repeat
 	// playtime is time spent in the world, not time spent in menus
 	if is_level(sm_top(&g.sm)) do g.world.playtime += f64(dt)
 

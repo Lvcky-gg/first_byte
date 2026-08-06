@@ -1,6 +1,7 @@
 package states
 
 import "../app"
+import "../assets"
 import "../ui"
 import rl "vendor:raylib"
 
@@ -21,6 +22,7 @@ Class_Info :: struct {
 	tint:    rl.Color,
 	stats:   app.Stats,
 	quench:  int,
+	model:   assets.Model_Id, // the body worn in a zone
 }
 
 classes := [app.Class_Id]Class_Info {
@@ -33,6 +35,7 @@ classes := [app.Class_Id]Class_Info {
 		tint = ui.COL_EMBER,
 		stats = {iron = 12, temper = 11, edge = 13, charge = 8, reading = 6, grace = 0},
 		quench = 4,
+		model = .Chr_Player, // still the greybox blockout
 	},
 	.Wireweaver = {
 		name = "Wireweaver",
@@ -42,6 +45,7 @@ classes := [app.Class_Id]Class_Info {
 		tint = ui.COL_HOT,
 		stats = {iron = 9, temper = 13, edge = 8, charge = 14, reading = 7, grace = 0},
 		quench = 4,
+		model = .Chr_Player, // still the greybox blockout
 	},
 	.Runereader = {
 		name = "Runereader",
@@ -51,7 +55,15 @@ classes := [app.Class_Id]Class_Info {
 		tint = ui.COL_TEAL,
 		stats = {iron = 7, temper = 9, edge = 7, charge = 9, reading = 15, grace = 0},
 		quench = 3,
+		model = .Chr_Runereader,
 	},
+}
+
+// A harness, a debug jump, or a save written before classes had bodies has no
+// class model; it still needs something to draw.
+class_body :: proc(c: app.Class_Id) -> assets.Model_Id {
+	if m := classes[c].model; m != .None do return m
+	return .Chr_Player
 }
 
 // The starting gift. One irreversible choice made before the world has taught

@@ -1,10 +1,11 @@
 package ui
 
+import "../input"
 import rl "vendor:raylib"
 
-// Menus accept both arrows and WASD; this keeps the call sites from repeating
-// the pair everywhere. A real rebindable action map replaces this once there is
-// actual movement to bind.
+// Menu navigation, resolved through the rebindable action map. These stay as
+// named helpers because every menu in the game reads better for them, but the
+// keys behind them are now the player's to choose -- including on a pad.
 key_pressed_any :: proc(keys: ..rl.KeyboardKey) -> bool {
 	for k in keys {
 		if rl.IsKeyPressed(k) do return true
@@ -19,7 +20,9 @@ key_down_any :: proc(keys: ..rl.KeyboardKey) -> bool {
 	return false
 }
 
-nav_down :: proc() -> bool {return key_pressed_any(.DOWN, .S)}
-nav_up :: proc() -> bool {return key_pressed_any(.UP, .W)}
-nav_confirm :: proc() -> bool {return key_pressed_any(.ENTER, .SPACE)}
-nav_back :: proc() -> bool {return key_pressed_any(.ESCAPE, .BACKSPACE)}
+nav_down :: proc() -> bool {return input.pressed(.Nav_Down)}
+nav_up :: proc() -> bool {return input.pressed(.Nav_Up)}
+nav_left :: proc() -> bool {return input.pressed(.Nav_Left)}
+nav_right :: proc() -> bool {return input.pressed(.Nav_Right)}
+nav_confirm :: proc() -> bool {return input.pressed(.Confirm)}
+nav_back :: proc() -> bool {return input.pressed(.Back)}

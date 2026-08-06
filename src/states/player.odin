@@ -1,5 +1,6 @@
 package states
 
+import "../input"
 import "../phys"
 import "core:math"
 import "core:math/linalg"
@@ -152,7 +153,10 @@ cam_look :: proc(c: ^Cam, delta: rl.Vector2) {
 // third-person controller feel like one.
 cam_basis :: proc(c: Cam) -> (forward: Vec3, right: Vec3) {
 	forward = {math.sin(c.yaw), 0, math.cos(c.yaw)}
-	right = {forward.z, 0, -forward.x}
+	// right = forward x up, in raylib's right-handed Y-up space. Written the
+	// other way round originally, which put strafe exactly 180 degrees out:
+	// pressing D moved the character screen-left, on keyboard and stick alike.
+	right = {-forward.z, 0, forward.x}
 	return
 }
 
@@ -197,21 +201,24 @@ player_update :: proc(
 
 	wish: Vec3
 	running := false
+	// How hard the player is asking to move, 0..1. A keyboard can only ever say
+	// 0 or 1; a stick says everything in between, and the controller is the
+	// reason `throttle` exists at all.
+	throttle: f32 = 0
 	if accept_input {
-		if rl.IsKeyDown(.W) do wish += forward
-		if rl.IsKeyDown(.S) do wish -= forward
-		if rl.IsKeyDown(.D) do wish += right
-		if rl.IsKeyDown(.A) do wish -= right
+		mv := input.move_axis()
+		wish = right * mv.x + forward * mv.y
+		throttle = min(math.sqrt(mv.x * mv.x + mv.y * mv.y), 1)
 		// sprinting costs stamina, so an exhausted player drops to a walk
-		running = (rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT)) && !p.exhausted
+		running = input.down(.Sprint) && !p.exhausted
 
-		if rl.IsKeyPressed(.SPACE) && p.grounded && !p.rolling {
+		if input.pressed(.Jump) && p.grounded && !p.rolling {
 			p.vel.y = JUMP_SPEED
 			p.grounded = false
 		}
 		// Roll commits: it locks its direction on the frame it starts, which is
 		// what makes a dodge readable instead of steerable.
-		if rl.IsKeyPressed(.LEFT_CONTROL) && p.grounded && !p.rolling && can_act(p, ROLL_COST) {
+		if input.pressed(.Roll) && p.grounded && !p.rolling && can_act(p, ROLL_COST) {
 			spend(p, ROLL_COST)
 			p.rolling = true
 			p.roll_t = 0
@@ -264,7 +271,10 @@ player_update :: proc(
 		if p.stamina <= 0 do p.exhausted = true
 	}
 
-	target := wish * (running ? RUN_SPEED : WALK_SPEED)
+	// A half-pressed stick walks. Full deflection without sprint still tops out
+	// at WALK_SPEED, so sprint remains a deliberate act rather than a stick angle.
+	top := running ? RUN_SPEED : WALK_SPEED
+	target := wish * (top * throttle)
 	accel := p.grounded ? ACCEL : AIR_ACCEL
 
 	hv := Vec3{p.vel.x, 0, p.vel.z}

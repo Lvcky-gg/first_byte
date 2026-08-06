@@ -2,6 +2,7 @@ package game
 
 import "../app"
 import "../assets"
+import "../input"
 import "../states"
 import "../ui"
 import rl "vendor:raylib"
@@ -49,6 +50,8 @@ game_init_window :: proc() {
 	rl.SetExitKey(.KEY_NULL) // we own escape; quitting goes through the machine
 	rl.SetTargetFPS(60)
 	rl.InitAudioDevice()
+	// Before any pad is queried: an unmapped controller reports nothing at all.
+	input.load_mappings()
 }
 
 @(export)
@@ -67,6 +70,9 @@ game_init :: proc() {
 	assets.load_all()
 	ui.set_font(mem.assets.fonts.body)
 
+	// Bindings before the machine starts: the main menu reads them on its first
+	// frame, and a missing settings file is a first run, not an error.
+	app.settings_load(&mem.game)
 	app.init(&mem.game, states.register, .Main_Menu)
 }
 
@@ -128,5 +134,6 @@ game_force_reload :: proc() -> bool {
 @(private)
 bind :: proc() {
 	states.bind_all(&mem.states, &mem.assets)
+	input.bind(&mem.game.settings.input)
 	ui.set_font(mem.assets.fonts.body)
 }

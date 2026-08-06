@@ -1,11 +1,11 @@
 {
   "id": "cut_prologue",
-  "total_seconds": 11.3,
+  "total_seconds": 24.8,
   "shots": [
     {
       "shot": "01",
       "image": "cutscenes/cut_prologue_01_horn.png",
-      "seconds": 2.4,
+      "seconds": 4.85,
       "vo": "vo_narrator_prologue_01",
       "music": "mus_bridge_ambient",
       "caption": "The Horn hangs unsounded."
@@ -13,7 +13,7 @@
     {
       "shot": "02",
       "image": "cutscenes/cut_prologue_02_nave.png",
-      "seconds": 2.2,
+      "seconds": 6.05,
       "vo": "vo_narrator_prologue_02",
       "music": "",
       "caption": "Built on borrowed ground."
@@ -21,7 +21,7 @@
     {
       "shot": "03",
       "image": "cutscenes/cut_prologue_03_grafts.png",
-      "seconds": 2.3,
+      "seconds": 5.65,
       "vo": "vo_narrator_prologue_03",
       "music": "",
       "caption": "Nothing living can read it."
@@ -29,7 +29,7 @@
     {
       "shot": "04",
       "image": "cutscenes/cut_prologue_04_descent.png",
-      "seconds": 2.4,
+      "seconds": 6.25,
       "vo": "vo_narrator_prologue_04",
       "music": "",
       "caption": "Down to bare metal."

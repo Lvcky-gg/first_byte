@@ -22,6 +22,7 @@ Store :: struct {
 	slots: Slots_State,
 	cut:   Cut_State,
 	hud:   Hud_State,
+	opts:  Options_State,
 }
 
 // Standalone builds and the test harnesses never call `bind`; @(init) points
@@ -38,6 +39,7 @@ sheet: ^Sheet_State
 slots: ^Slots_State
 cut: ^Cut_State
 hud: ^Hud_State
+opts: ^Options_State
 
 bind :: proc "contextless" (s: ^Store) {
 	store = s
@@ -49,6 +51,7 @@ bind :: proc "contextless" (s: ^Store) {
 	slots = &s.slots
 	cut = &s.cut
 	hud = &s.hud
+	opts = &s.opts
 }
 
 @(init)

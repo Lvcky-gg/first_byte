@@ -23,6 +23,9 @@ register :: proc(g: ^app.Game) {
 		id      = .Options,
 		name    = "options",
 		overlay = true,
+		enter   = options_enter,
+		// settings are written on the way out, not on every keystroke
+		exit    = options_exit,
 		update  = options_update,
 		draw    = options_draw,
 	}

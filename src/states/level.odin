@@ -1,6 +1,7 @@
 package states
 
 import "../app"
+import "../input"
 import "../ui"
 import rl "vendor:raylib"
 
@@ -51,6 +52,7 @@ level_enter :: proc(g: ^app.Game) {
 		&level.arena,
 		levels[id].arena,
 		f32(app.max_stamina(g.world.character)),
+		class_body(g.world.character.class),
 	)
 	if level.in_3d {
 		// mouse-look owns the pointer while a zone is live
@@ -78,7 +80,7 @@ level_update :: proc(g: ^app.Game, dt: f32) {
 
 	if level.in_3d {
 		arena_update(&level.arena, g, dt)
-		if app.accepts_input(g) && rl.IsKeyPressed(.ESCAPE) {
+		if app.accepts_input(g) && input.pressed(.Pause) {
 			rl.EnableCursor() // hand the pointer back to the pause menu
 			app.push_state(g, .Pause)
 		}
@@ -91,7 +93,7 @@ level_update :: proc(g: ^app.Game, dt: f32) {
 
 	if !app.accepts_input(g) do return
 
-	if rl.IsKeyPressed(.ESCAPE) {
+	if input.pressed(.Pause) {
 		app.push_state(g, .Pause)
 		return
 	}

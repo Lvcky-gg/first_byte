@@ -7,8 +7,8 @@
 #
 # shot	image	dur	vo	music	caption
 shot	image	dur	vo	music	caption
-01	cut_prologue_01_horn.png	2.4	vo_narrator_prologue_01	mus_bridge_ambient	The Horn hangs unsounded.
-02	cut_prologue_02_nave.png	2.2	vo_narrator_prologue_02		Built on borrowed ground.
-03	cut_prologue_03_grafts.png	2.3	vo_narrator_prologue_03		Nothing living can read it.
-04	cut_prologue_04_descent.png	2.4	vo_narrator_prologue_04		Down to bare metal.
+01	cut_prologue_01_horn.png	-	vo_narrator_prologue_01	mus_bridge_ambient	The Horn hangs unsounded.
+02	cut_prologue_02_nave.png	-	vo_narrator_prologue_02		Built on borrowed ground.
+03	cut_prologue_03_grafts.png	-	vo_narrator_prologue_03		Nothing living can read it.
+04	cut_prologue_04_descent.png	-	vo_narrator_prologue_04		Down to bare metal.
 05	cut_prologue_05_black.png	2.0
