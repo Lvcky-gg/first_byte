@@ -61,6 +61,7 @@ Arena :: struct {
 	lock:        int,
 	lock_t:      f32,
 
+	props:       Prop_Models,
 	near_pickup: int, // index into this zone's pickup list, or -1
 	took:        cstring,
 	took_t:      f32,
@@ -113,6 +114,7 @@ arena_load :: proc(
 	arena_set_weapon(a, weapon, grip_rot, grip_off)
 
 	arena_spawn_enemies(a, id)
+	props_load(&a.props, current_level())
 
 	a.near_pickup = -1
 	a.lock = -1
@@ -182,6 +184,7 @@ arena_unload :: proc(a: ^Arena) {
 		if a.has_weapon do rl.UnloadModel(a.weapon)
 		for i in 0 ..< MAX_ENEMIES do enemy_unload(&a.enemies[i])
 		if a.has_enemies do rl.UnloadModel(a.enemy_model)
+		props_unload(&a.props)
 	}
 	phys.world_destroy(&a.world)
 	delete(a.scratch)
@@ -483,6 +486,7 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 		)
 		draw_held_weapon(a)
 	}
+	props_draw(&a.props, current_level(), g.time)
 	draw_enemies(a)
 	draw_stain(g, g.time)
 	draw_pickups(g, current_level(), g.time, a.near_pickup)
@@ -534,9 +538,9 @@ draw_zone_controls :: proc(ss: rl.Vector2) {
 		input.prompt_label(.Inventory),
 		input.prompt_label(.Pause),
 	)
-	// Above the HUD row, not level with it: the Bytes readout lives bottom-right
-	// and the legend grew long enough to run into it.
-	ui.text_at(line, {24, ss.y - 58}, 15, ui.fade_col(ui.COL_ASH_TEXT, 0.75), 1)
+	// The HUD owns the corners: QUENCH sits at y-62 on the left and BYTES at
+	// y-36 on the right. The legend goes under both rather than through them.
+	ui.text_at(line, {24, ss.y - 18}, 14, ui.fade_col(ui.COL_ASH_TEXT, 0.6), 1)
 }
 
 // C1: when the player's swing actually connects.

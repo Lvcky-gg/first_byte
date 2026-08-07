@@ -5,7 +5,7 @@
 // launch-location search assets.odin uses.
 package assets
 
-// models/ -- 22 asset(s)
+// models/ -- 23 asset(s)
 Model_Id :: enum {
 	None = 0,
 	Chr_Candle_Thrall,
@@ -25,6 +25,7 @@ Model_Id :: enum {
 	Env_Kit_Stair_4m,
 	Env_Kit_Wall_4m,
 	Env_Kit_Wall_Door_4m,
+	Prp_Anvil,
 	Prp_Pipeline_Test,
 	Wpn_Cabled_Whip,
 	Wpn_Forge_Hammer,
@@ -51,6 +52,7 @@ Model_Path := [Model_Id]cstring {
 	.Env_Kit_Stair_4m = "models/env_kit_stair_4m.glb",
 	.Env_Kit_Wall_4m = "models/env_kit_wall_4m.glb",
 	.Env_Kit_Wall_Door_4m = "models/env_kit_wall_door_4m.glb",
+	.Prp_Anvil = "models/prp_anvil.glb",
 	.Prp_Pipeline_Test = "models/prp_pipeline_test.glb",
 	.Wpn_Cabled_Whip = "models/wpn_cabled_whip.glb",
 	.Wpn_Forge_Hammer = "models/wpn_forge_hammer.glb",
@@ -180,5 +182,5 @@ Cutscene_Path := [Cutscene_Id]cstring {
 	.Cut_Prologue = "cutscenes/cut_prologue.json",
 }
 
-// 31 assets catalogued.
-CATALOG_COUNT :: 31
+// 32 assets catalogued.
+CATALOG_COUNT :: 32

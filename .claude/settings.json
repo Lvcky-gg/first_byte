@@ -164,7 +164,8 @@
       "Bash(rm -rf .asset_cache/atkcheck)",
       "Bash(cd /home/lvcky/first_byte; sed -n '/^WEAPONS = {/,/^}/p' tools/greybox.py; grep -n \"make_weapon\\\\|--shape\" tools/greybox.py | head)",
       "Bash(blender -b -P tools/greybox.py -- weapon wpn_rune_blade --shape shortblade)",
-      "Bash(blender -b -P tools/greybox.py -- weapon wpn_cabled_whip --shape whip)"
+      "Bash(blender -b -P tools/greybox.py -- weapon wpn_cabled_whip --shape whip)",
+      "Bash(blender -b --python-exit-code 1 -P tools/stage_generated.py -- --in .asset_cache/Mechanical_Anvil.glb --out art_src/models/props/prp_anvil.blend --tris 5000 --tex 1024 --height 0.9)"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",
