@@ -70,6 +70,66 @@ max_load :: proc(c: Character) -> f32 {
 	return 34 + f32(c.stats.iron) * 2.4
 }
 
+// What the next point costs. Escalating, so early levels are cheap enough to
+// feel like progress and later ones are a real decision about which stat.
+// Souls charges by total level, not per stat, which is what stops a player
+// dumping everything into one number for free.
+level_cost :: proc(c: Character) -> int {
+	sl := soul_level(c)
+	return 80 + (sl * sl) / 6
+}
+
+// Grace is the corrupt stat: bought from the Vendored, never earned. It is not
+// on the list a Forge will sell you.
+LEVELLABLE :: [?]Stat_Id{.Iron, .Temper, .Edge, .Charge, .Reading}
+
+Stat_Id :: enum u8 {
+	Iron,
+	Temper,
+	Edge,
+	Charge,
+	Reading,
+	Grace,
+}
+
+stat_name := [Stat_Id]cstring {
+	.Iron = "IRON", .Temper = "TEMPER", .Edge = "EDGE",
+	.Charge = "CHARGE", .Reading = "READING", .Grace = "GRACE",
+}
+
+// What each one buys, said plainly. The doctrine's names are not obvious.
+stat_effect := [Stat_Id]cstring {
+	.Iron    = "how long before you hollow",
+	.Temper  = "how long you can keep swinging",
+	.Edge    = "forged weapons bite deeper",
+	.Charge  = "cabled weapons, and speed",
+	.Reading = "Runes, lore, and Debt made visible",
+	.Grace   = "bought, never earned",
+}
+
+stat_value :: proc(s: Stats, id: Stat_Id) -> int {
+	switch id {
+	case .Iron:    return s.iron
+	case .Temper:  return s.temper
+	case .Edge:    return s.edge
+	case .Charge:  return s.charge
+	case .Reading: return s.reading
+	case .Grace:   return s.grace
+	}
+	return 0
+}
+
+stat_raise :: proc(s: ^Stats, id: Stat_Id) {
+	switch id {
+	case .Iron:    s.iron += 1
+	case .Temper:  s.temper += 1
+	case .Edge:    s.edge += 1
+	case .Charge:  s.charge += 1
+	case .Reading: s.reading += 1
+	case .Grace:   s.grace += 1
+	}
+}
+
 soul_level :: proc(c: Character) -> int {
 	s := c.stats
 	return s.iron + s.temper + s.edge + s.charge + s.reading + s.grace

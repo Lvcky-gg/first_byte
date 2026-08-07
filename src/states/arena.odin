@@ -65,6 +65,7 @@ Arena :: struct {
 
 	level:       Level_Data, // markers authored in Blender
 	props:       Prop_Models,
+	near_beacon: int, // index into this zone's beacon list, or -1
 	near_pickup: int, // index into this zone's pickup list, or -1
 	took:        cstring,
 	took_t:      f32,
@@ -121,6 +122,7 @@ arena_load :: proc(
 	props_load(&a.props, &a.level)
 
 	a.near_pickup = -1
+	a.near_beacon = -1
 	a.lock = -1
 	start, start_yaw := level_start(&a.level)
 	player_init(&a.p, start, stamina_max)
@@ -271,9 +273,19 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 		}
 	}
 
-	// Pickups: nearest in reach, and the press that lifts it.
+	// Pickups and Forges both answer to Confirm. A pickup wins when both are in
+	// reach: it is the smaller, more frequent action, and resting is two steps
+	// away rather than one.
 	a.near_pickup = pickup_in_reach(&a.level, g, current_level(), a.p.pos)
+	a.near_beacon = a.near_pickup >= 0 ? -1 : beacon_in_reach(&a.level, a.p.pos)
 	if a.took_t > 0 do a.took_t = max(a.took_t - dt, 0)
+	if live && a.near_beacon >= 0 && pickup_pressed() {
+		forge_rest(g)
+		arena_reset_zone(a, g)
+		app.push_state(g, .Forge)
+		rl.EnableCursor()
+		return
+	}
 	if live && a.near_pickup >= 0 && pickup_pressed() {
 		if msg, ok := take_pickup(&a.level, g, current_level(), a.near_pickup); ok {
 			a.took, a.took_t = msg, 2.2
@@ -458,26 +470,48 @@ arena_die :: proc(a: ^Arena, g: ^app.Game) {
 	app.autosave(g)
 }
 
+// Everything the zone holds, back on its feet. Shared by dying and by resting,
+// because they are the same promise: a Forge is a checkpoint, and a checkpoint
+// that leaves the road behind you cleared is a checkpoint you can skip past.
+arena_reset_zone :: proc(a: ^Arena, g: ^app.Game) {
+	for i in 0 ..< MAX_ENEMIES {
+		if i < len(a.level.spawns) {
+			enemy_spawn(&a.enemies[i], vec(a.level.spawns[i].pos), a.enemy_model, a.enemy_path)
+		} else {
+			a.enemies[i].alive = false
+		}
+	}
+	a.lock = -1 // whatever was locked has just been replaced
+}
+
+// Where the player stands up after dying: the Forge they last rested at, or the
+// zone's entrance if they have never rested. That difference is the whole point
+// of a beacon.
 @(private = "file")
+respawn_point :: proc(a: ^Arena, g: ^app.Game) -> (Vec3, f32) {
+	if g.world.rest_zone == current_level() && len(a.level.beacons) > 0 {
+		b := a.level.beacons[0]
+		return vec(b.pos), b.yaw * math.RAD_PER_DEG
+	}
+	return level_start(&a.level)
+}
+
 arena_respawn :: proc(a: ^Arena, g: ^app.Game) {
 	a.dead = false
 	a.dead_t = 0
 	g.world.hp = app.max_hp(g.world.character)
-	start, start_yaw := level_start(&a.level)
+	// Death refills the flask too. Souls does this, and the reason is that a
+	// player who dies with an empty flask and respawns with an empty flask is
+	// simply going to die again.
+	g.world.character.quench = starting_quench(g)
+
+	start, start_yaw := respawn_point(a, g)
 	player_init(&a.p, start, f32(app.max_stamina(g.world.character)))
 	a.p.yaw = start_yaw
 	player_apply_kit(&a.p, kit_for(g))
 	cam_init(&a.cam, start_yaw)
 
-	// Everything the zone holds comes back, which is what makes a beacon a
-	// checkpoint rather than a save point.
-	for i in 0 ..< MAX_ENEMIES {
-		if a.enemies[i].alive || a.enemies[i].hp <= 0 {
-			if i < len(a.level.spawns) {
-				enemy_spawn(&a.enemies[i], vec(a.level.spawns[i].pos), a.enemy_model, a.enemy_path)
-			}
-		}
-	}
+	arena_reset_zone(a, g)
 	app.autosave(g)
 }
 
@@ -531,6 +565,7 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 	}
 	props_draw(&a.props, &a.level, g.time)
 	draw_enemies(a)
+	draw_beacons(&a.level, g.time, a.near_beacon)
 	draw_stain(g, g.time)
 	draw_pickups(&a.level, g, current_level(), g.time, a.near_pickup)
 
@@ -555,6 +590,7 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 	}
 	hud_draw(g, &a.p, rl.GetFrameTime())
 	draw_pickup_prompt(&a.level, a.near_pickup, ss)
+	draw_beacon_prompt(a.near_beacon, ss)
 	if a.took_t > 0 {
 		w := ui.text_width(a.took, 18, 1.5)
 		ui.text_at(a.took, {ss.x * 0.5 - w * 0.5, ss.y * 0.72}, 18, ui.fade_col(ui.COL_BONE, min(a.took_t, 1)), 1.5)

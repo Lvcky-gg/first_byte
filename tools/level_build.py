@@ -14,7 +14,7 @@ coordinates in three Odin tables.
 
 This is the other half. Markers are **Empties** carrying custom properties:
 
-    kind        player_start | pickup | spawn | prop | light
+    kind        player_start | beacon | pickup | spawn | prop | light
     id          the Odin enum value, e.g. Csm_Kindling, Prp_Anvil
     count       pickups only, defaults to 1
 
@@ -39,7 +39,7 @@ import bpy
 
 ROOT = "/home/lvcky/first_byte"
 
-KINDS = ("player_start", "pickup", "spawn", "prop", "light")
+KINDS = ("player_start", "beacon", "pickup", "spawn", "prop", "light")
 
 
 def argv_after_ddash():
@@ -107,7 +107,7 @@ def main():
     models = enum_values("src/assets/catalog.odin", "Model_Id")
 
     empties = collect(scene)
-    data = {"zone": str(zone), "pickups": [], "spawns": [], "props": []}
+    data = {"zone": str(zone), "beacons": [], "pickups": [], "spawns": [], "props": []}
 
     # Lights are placed relative to the prop they hang on, so they are resolved
     # while walking the props rather than as markers in their own right.
@@ -133,6 +133,11 @@ def main():
                 "count": int(o.get("count", 1)),
                 "pos": to_game(world),
             })
+
+        elif kind == "beacon":
+            # A Forge. Resting at one is the checkpoint, so its facing matters:
+            # the player stands up looking that way.
+            data["beacons"].append({"pos": to_game(world), "yaw": to_game_yaw(o)})
 
         elif kind == "spawn":
             data["spawns"].append({"pos": to_game(world), "yaw": to_game_yaw(o)})
@@ -164,8 +169,9 @@ def main():
         json.dump(data, f, indent="\t")
         f.write("\n")
 
-    print(f"  {zone}: {len(data['pickups'])} pickup(s), {len(data['spawns'])} spawn(s), "
-          f"{len(data['props'])} prop(s) -> {os.path.relpath(args.out, ROOT)}")
+    print(f"  {zone}: {len(data['beacons'])} beacon(s), {len(data['pickups'])} pickup(s), "
+          f"{len(data['spawns'])} spawn(s), {len(data['props'])} prop(s) "
+          f"-> {os.path.relpath(args.out, ROOT)}")
 
 
 if __name__ == "__main__":

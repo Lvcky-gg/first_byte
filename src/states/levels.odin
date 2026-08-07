@@ -31,6 +31,7 @@ levels := [app.State_Id]Level_Info {
 	.Splash       = {},
 	.Main_Menu    = {},
 	.Inventory    = {},
+	.Forge        = {},
 	.Options      = {},
 	.Pause        = {},
 	.Save_Slots   = {},

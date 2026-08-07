@@ -16,6 +16,7 @@ import "../assets"
 Store :: struct {
 	splash: Splash_State,
 	inv:    Inv_State,
+	forge:  Forge_State,
 	menu:  Menu_State,
 	level: Level_State,
 	pick:  Pick_State,
@@ -35,6 +36,7 @@ fallback: Store
 store: ^Store
 splash: ^Splash_State
 inv: ^Inv_State
+forge: ^Forge_State
 menu: ^Menu_State
 level: ^Level_State
 pick: ^Pick_State
@@ -49,6 +51,7 @@ bind :: proc "contextless" (s: ^Store) {
 	store = s
 	splash = &s.splash
 	inv = &s.inv
+	forge = &s.forge
 	menu = &s.menu
 	level = &s.level
 	pick = &s.pick

@@ -1,5 +1,15 @@
 {
 	"zone": "bridge",
+	"beacons": [
+		{
+			"pos": [
+				3.4,
+				0.05,
+				7.6
+			],
+			"yaw": 200.0
+		}
+	],
 	"pickups": [
 		{
 			"id": "Csm_Solder_Draught",

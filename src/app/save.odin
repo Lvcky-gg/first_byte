@@ -82,6 +82,7 @@ Save_File :: struct {
 	// Also additive within v3: an absent stain reads as "nothing dropped", which
 	// is right for any older file.
 	stain:     Stain,
+	rest_zone: State_Id,
 	bytes:     int,
 	debt:      int,
 	degree:    Degree,
@@ -163,6 +164,7 @@ save_to_slot :: proc(g: ^Game, slot: int) -> bool {
 		equipped = worn[:],
 		taken    = lifted[:],
 		stain    = g.world.stain,
+		rest_zone = g.world.rest_zone,
 		bytes    = g.world.bytes,
 		debt     = g.world.debt,
 		degree   = g.world.degree,
@@ -257,6 +259,9 @@ load_from_slot :: proc(g: ^Game, slot: int) -> bool {
 		g.world.inv.count += 1
 	}
 	for k in sf.taken do mark_taken(&g.world.taken, k)
+	if sf.rest_zone >= State_Id(0) && sf.rest_zone <= max(State_Id) {
+		g.world.rest_zone = sf.rest_zone
+	}
 	if sf.stain.zone >= State_Id(0) && sf.stain.zone <= max(State_Id) {
 		g.world.stain = sf.stain
 	}

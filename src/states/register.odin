@@ -47,6 +47,15 @@ register :: proc(g: ^app.Game) {
 		draw    = inventory_draw,
 	}
 
+	g.states[.Forge] = {
+		id      = .Forge,
+		name    = "the forge",
+		overlay = true, // you are still sat in the zone
+		enter   = forge_enter,
+		update  = forge_update,
+		draw    = forge_draw,
+	}
+
 	g.states[.Pause] = {
 		id      = .Pause,
 		name    = "pause",

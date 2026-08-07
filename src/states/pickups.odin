@@ -31,6 +31,42 @@ pickup_in_reach :: proc(ld: ^Level_Data, g: ^app.Game, zone: app.State_Id, at: V
 	return best
 }
 
+// The Forge in reach, or -1. Generous like a pickup: a rest point you have to
+// stand exactly on is a rest point players walk past.
+BEACON_REACH :: f32(2.6)
+
+beacon_in_reach :: proc(ld: ^Level_Data, at: Vec3) -> int {
+	best, best_d := -1, BEACON_REACH * BEACON_REACH
+	for b, i in ld.beacons {
+		d := linalg.length2(vec(b.pos) - at)
+		if d <= best_d do best, best_d = i, d
+	}
+	return best
+}
+
+// The Forge itself, drawn as a standing ember. The anvil is the art; this is
+// the "you can rest here" that reads from across the room.
+draw_beacons :: proc(ld: ^Level_Data, time: f32, near: int) {
+	for b, i in ld.beacons {
+		at := vec(b.pos) + Vec3{0, 0.35, 0}
+		pulse := 0.5 + 0.5 * ui.pulse(time, 0.7)
+		col := i == near ? ui.COL_HOT : ui.COL_EMBER
+		rl.BeginBlendMode(.ADDITIVE)
+		rl.DrawSphere(at, 0.10 + 0.02 * pulse, ui.fade_col(col, 0.9))
+		rl.DrawSphere(at, 0.34 * (0.9 + 0.1 * pulse), ui.fade_col(col, 0.13))
+		rl.DrawCylinderEx({at.x, 0.012, at.z}, {at.x, 0.02, at.z}, 0.9, 0.9, 16,
+			ui.fade_col(col, 0.06))
+		rl.EndBlendMode()
+	}
+}
+
+draw_beacon_prompt :: proc(near: int, ss: rl.Vector2) {
+	if near < 0 do return
+	line := rl.TextFormat("[%s]  rest at the Forge", input.prompt_label(.Confirm))
+	w := ui.text_width(line, 19, 1.5)
+	ui.text_at(line, {ss.x * 0.5 - w * 0.5, ss.y * 0.66}, 19, ui.COL_HOT, 1.5)
+}
+
 // Lifting one. Refuses rather than destroys when the pack is full -- the item
 // stays on the ground, which is the only answer that cannot lose anything.
 take_pickup :: proc(ld: ^Level_Data, g: ^app.Game, zone: app.State_Id, index: int) -> (cstring, bool) {

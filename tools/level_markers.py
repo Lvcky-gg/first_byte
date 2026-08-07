@@ -81,6 +81,16 @@ class LEVEL_OT_add_player_start(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class LEVEL_OT_add_beacon(bpy.types.Operator):
+    bl_idname = "level.add_beacon"
+    bl_label = "Beacon (Forge)"
+    bl_description = "A Forge: rest here to heal, refill, respawn enemies and level up"
+
+    def execute(self, context):
+        spawn_empty(context, "beacon_forge", "beacon")
+        return {"FINISHED"}
+
+
 class LEVEL_OT_add_pickup(bpy.types.Operator):
     bl_idname = "level.add_pickup"
     bl_label = "Pickup"
@@ -157,6 +167,7 @@ class LEVEL_PT_panel(bpy.types.Panel):
 
         lay.label(text="Markers appear at the 3D cursor")
         lay.operator("level.add_player_start", icon="OUTLINER_OB_ARMATURE")
+        lay.operator("level.add_beacon", icon="LIGHT_AREA")
 
         col = lay.column(align=True)
         col.prop(s, "level_item", text="")
@@ -177,6 +188,7 @@ class LEVEL_PT_panel(bpy.types.Panel):
 
 CLASSES = (
     LEVEL_OT_add_player_start,
+    LEVEL_OT_add_beacon,
     LEVEL_OT_add_pickup,
     LEVEL_OT_add_spawn,
     LEVEL_OT_add_prop,

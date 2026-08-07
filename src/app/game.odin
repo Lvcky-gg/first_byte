@@ -34,6 +34,10 @@ World :: struct {
 	// still out there loses the old one, which is the whole tension of the
 	// mechanic and the reason it is not simply a refund.
 	stain:     Stain,
+	// D2: the Forge you last rested at. Death sends you back here rather than to
+	// the zone's entrance, which is the difference between a checkpoint and a
+	// spawn point.
+	rest_zone: State_Id,
 	bytes:     int,
 	debt:      int, // hidden from the player by design -- see the doctrine
 	degree:    Degree,

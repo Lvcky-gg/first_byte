@@ -55,6 +55,9 @@ Level_Start :: struct {
 Level_Data :: struct {
 	zone:         string,
 	player_start: Level_Start,
+	// Forges. One per zone in the slice, but a list because a longer zone gets
+	// more than one and nothing here has to change when it does.
+	beacons:      []Level_Spawn,
 	pickups:      []Level_Pickup,
 	spawns:       []Level_Spawn,
 	props:        []Level_Prop,
@@ -78,6 +81,7 @@ zone_slug := [app.State_Id]string {
 	.Splash       = "",
 	.Main_Menu    = "",
 	.Inventory    = "",
+	.Forge        = "",
 	.Options      = "",
 	.Pause        = "",
 	.Save_Slots   = "",
@@ -110,6 +114,7 @@ level_data_load :: proc(ld: ^Level_Data, zone: app.State_Id) {
 level_data_unload :: proc(ld: ^Level_Data) {
 	// The unmarshal allocated the slices and their strings; the arena owns them
 	// for exactly as long as it owns the zone.
+	delete(ld.beacons)
 	delete(ld.pickups)
 	delete(ld.spawns)
 	delete(ld.props)
