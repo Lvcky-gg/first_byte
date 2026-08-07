@@ -99,6 +99,11 @@ Player :: struct {
 	// it is already playing, so pressing again on the very frame the last swing
 	// ended starts a new one instead of resuming a finished clip.
 	attack_seq:    u32,
+	// C3: set by the arena each frame while a target is held. The controller
+	// takes the facing from here instead of from the direction of travel, which
+	// is the whole difference between circling something and running past it.
+	locked:        bool,
+	lock_at:       Vec3,
 	exhausted:     bool, // hit zero; locked out until EXHAUST_RELEASE
 	regen_hold:    f32, // seconds left before regen resumes
 	sprinting:     bool,
@@ -311,7 +316,16 @@ player_update :: proc(
 		}
 	}
 
-	if linalg.length2(wish) > 1e-6 {
+	if p.locked && !p.rolling {
+		// Face the target. Faster than the free-look turn rate: a locked
+		// character that lags behind what it is looking at feels broken.
+		to := p.lock_at - p.pos
+		to.y = 0
+		if linalg.length2(to) > 1e-6 {
+			p.yaw = approach_angle(p.yaw, math.atan2(to.x, to.z), TURN_RATE * 2 * dt)
+		}
+		if linalg.length2(wish) > 1e-6 do wish = linalg.normalize(wish)
+	} else if linalg.length2(wish) > 1e-6 {
 		wish = linalg.normalize(wish)
 		// face where you are going. Instant snapping reads as a bug at these
 		// speeds, so the body swings round at a fixed rate.

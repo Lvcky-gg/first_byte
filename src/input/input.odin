@@ -39,6 +39,7 @@ Action :: enum u8 {
 	Jump,
 	Roll,
 	Attack_Light,
+	Lock_On,
 	Inventory,
 	Pause,
 }
@@ -156,6 +157,8 @@ defaults :: proc "contextless" () -> Config {
 	b[.Roll] = {keys = {.LEFT_CONTROL, .KEY_NULL}, pad = .RIGHT_FACE_RIGHT}
 	// Mouse 1 on keyboard, R1 on a pad -- the souls placement on both.
 	b[.Attack_Light] = {mouse = .Left, pad = .RIGHT_TRIGGER_1}
+	// Middle mouse and R3, which is where every souls game puts it.
+	b[.Lock_On] = {keys = {.Q, .KEY_NULL}, mouse = .Middle, pad = .RIGHT_THUMB}
 	b[.Inventory] = {keys = {.I, .TAB}, pad = .MIDDLE_LEFT}
 	b[.Pause] = {keys = {.ESCAPE, .KEY_NULL}, pad = .MIDDLE_RIGHT}
 

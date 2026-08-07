@@ -55,6 +55,11 @@ Arena :: struct {
 	dead:        bool,
 	dead_t:      f32,
 	stain_msg:   f32, // "bytes recovered", briefly
+	// C3: lock-on. An index into `enemies`, or -1. Held as an index rather than
+	// a pointer because the array is stable and a pointer would outlive a
+	// respawn that rebuilds the slot.
+	lock:        int,
+	lock_t:      f32,
 
 	near_pickup: int, // index into this zone's pickup list, or -1
 	took:        cstring,
@@ -110,6 +115,7 @@ arena_load :: proc(
 	arena_spawn_enemies(a, id)
 
 	a.near_pickup = -1
+	a.lock = -1
 	player_init(&a.p, SPAWN, stamina_max)
 	a.p.yaw = SPAWN_YAW
 	hud_reset()
@@ -181,6 +187,13 @@ arena_unload :: proc(a: ^Arena) {
 	delete(a.scratch)
 	a^ = {}
 }
+
+// Lock-on. Acquire inside RANGE, drop past BREAK -- a hysteresis gap, or the
+// lock flickers on and off while you fight at the edge of it.
+LOCK_RANGE :: f32(16)
+LOCK_BREAK :: f32(22)
+LOCK_CAM_EASE :: f32(9) // how fast the camera swings round to the target
+LOCK_PITCH :: f32(-0.10) // looking very slightly down, so both bodies frame
 
 DEATH_HOLD :: f32(3.0) // on the floor before the world resets you
 STAIN_REACH :: f32(2.0)
@@ -255,7 +268,14 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 		}
 	}
 
-	if live do cam_look(&a.cam, input.look_delta(dt))
+	if live && input.pressed(.Lock_On) {
+		a.lock = a.lock >= 0 ? -1 : arena_acquire_lock(a)
+		a.lock_t = 0
+	}
+	arena_tick_lock(a, live, dt)
+
+	// Mouse-look is ignored while locked: the camera belongs to the target.
+	if live && a.lock < 0 do cam_look(&a.cam, input.look_delta(dt))
 	player_update(&a.p, &a.cam, &a.world, dt, live, &a.scratch)
 	cam_update(&a.cam, &a.world, a.p.pos, dt)
 	player_anim_update(&a.pa, &a.p, a.player, dt)
@@ -286,6 +306,89 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 	}
 }
 
+// The nearest living enemy in front of the camera. In front matters: a souls
+// lock grabs what you are looking at, not what happens to be closest, and
+// picking something behind you is the fastest way to lose a fight.
+arena_acquire_lock :: proc(a: ^Arena) -> int {
+	if !a.has_enemies do return -1
+	fwd, _ := cam_basis(a.cam)
+	best, best_score := -1, f32(1e30)
+
+	for i in 0 ..< MAX_ENEMIES {
+		e := &a.enemies[i]
+		if !enemy_alive(e) do continue
+		to := enemy_center(e) - a.p.pos
+		to.y = 0
+		d := linalg.length(to)
+		if d > LOCK_RANGE do continue
+		if linalg.dot(linalg.normalize0(to), fwd) < 0.1 do continue // behind you
+		if d < best_score do best, best_score = i, d
+	}
+	return best
+}
+
+// Keeps the lock honest, and swings the camera while it holds.
+@(private = "file")
+arena_tick_lock :: proc(a: ^Arena, live: bool, dt: f32) {
+	a.p.locked = false
+	if a.lock < 0 do return
+
+	e := &a.enemies[a.lock]
+	to := enemy_center(e) - a.p.pos
+	to.y = 0
+	// Dead or gone: drop it rather than leave the camera staring at a corpse.
+	if !enemy_alive(e) || linalg.length(to) > LOCK_BREAK {
+		a.lock = -1
+		return
+	}
+
+	a.lock_t += dt
+	if live do arena_switch_lock(a)
+
+	// The body faces the target, not the direction of travel. This is what
+	// makes locked movement read as circling rather than as running about.
+	a.p.locked = true
+	a.p.lock_at = enemy_center(e)
+
+	// Camera sits behind the player on the line through the target, eased
+	// rather than snapped -- a snap on acquire is disorienting.
+	away := linalg.normalize0(a.p.pos - enemy_center(e))
+	want_yaw := math.atan2(-away.x, -away.z)
+	k := clamp(LOCK_CAM_EASE * dt, 0, 1)
+	a.cam.yaw = approach_angle(a.cam.yaw, want_yaw, k * math.PI)
+	a.cam.pitch += (LOCK_PITCH - a.cam.pitch) * k
+}
+
+// Flick left or right to take the next target that way. Ordered by the angle
+// off the current one, so it walks the row rather than jumping about.
+@(private = "file")
+arena_switch_lock :: proc(a: ^Arena) {
+	dir := 0
+	if ui.nav_left() do dir = -1
+	if ui.nav_right() do dir = +1
+	if dir == 0 do return
+
+	_, right := cam_basis(a.cam)
+	cur := linalg.dot(linalg.normalize0(enemy_center(&a.enemies[a.lock]) - a.p.pos), right)
+
+	best, best_gap := -1, f32(1e30)
+	for i in 0 ..< MAX_ENEMIES {
+		if i == a.lock do continue
+		e := &a.enemies[i]
+		if !enemy_alive(e) do continue
+		to := enemy_center(e) - a.p.pos
+		if linalg.length(to) > LOCK_BREAK do continue
+		side := linalg.dot(linalg.normalize0(to), right)
+		gap := (side - cur) * f32(dir)
+		if gap <= 0.01 do continue // that one is the wrong way round
+		if gap < best_gap do best, best_gap = i, gap
+	}
+	if best >= 0 {
+		a.lock = best
+		a.lock_t = 0
+	}
+}
+
 // Dying drops every Byte you were carrying where you fell, and loses whatever
 // was already lying out there. That second half is the whole mechanic: a stain
 // you can always go back for is a refund, not a risk.
@@ -293,6 +396,7 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 arena_die :: proc(a: ^Arena, g: ^app.Game) {
 	a.dead = true
 	a.dead_t = 0
+	a.lock = -1
 	a.p.attacking = false
 	a.p.rolling = false
 	a.p.vel = {}
@@ -390,6 +494,8 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 
 	rl.EndMode3D()
 
+	draw_lock_reticle(a, cam, ss)
+
 	ui.draw_vignette(0.85)
 	if a.hurt_flash > 0 {
 		k := a.hurt_flash / SHAKE_ON_HURT
@@ -421,12 +527,16 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 @(private = "file")
 draw_zone_controls :: proc(ss: rl.Vector2) {
 	line := rl.TextFormat(
-		"[%s] pack    [%s] dodge    [%s] pause",
-		input.prompt_label(.Inventory),
+		"[%s] attack    [%s] lock on    [%s] dodge    [%s] pack    [%s] pause",
+		input.prompt_label(.Attack_Light),
+		input.prompt_label(.Lock_On),
 		input.prompt_label(.Roll),
+		input.prompt_label(.Inventory),
 		input.prompt_label(.Pause),
 	)
-	ui.text_at(line, {24, ss.y - 34}, 15, ui.fade_col(ui.COL_ASH_TEXT, 0.75), 1)
+	// Above the HUD row, not level with it: the Bytes readout lives bottom-right
+	// and the legend grew long enough to run into it.
+	ui.text_at(line, {24, ss.y - 58}, 15, ui.fade_col(ui.COL_ASH_TEXT, 0.75), 1)
 }
 
 // C1: when the player's swing actually connects.
@@ -507,6 +617,36 @@ draw_enemies :: proc(a: ^Arena) {
 			tint,
 		)
 	}
+}
+
+// The reticle. Drawn in 2D over the scene rather than as a billboard, so it
+// stays the same size at any range and never clips into the thing it marks.
+@(private = "file")
+draw_lock_reticle :: proc(a: ^Arena, cam: rl.Camera3D, ss: rl.Vector2) {
+	if a.lock < 0 do return
+	e := &a.enemies[a.lock]
+	if !enemy_alive(e) do return
+
+	at := rl.GetWorldToScreen(enemy_center(e), cam)
+	// Behind the camera projects to a point that is still "on screen"; drawing
+	// it would put a reticle on empty air behind the player.
+	if at.x < 0 || at.y < 0 || at.x > ss.x || at.y > ss.y do return
+
+	// Snaps in over the first fraction of a second, so acquiring reads as an act.
+	k := clamp(a.lock_t / 0.14, 0, 1)
+	r := 26 - 12 * k
+	col := ui.fade_col(ui.COL_HOT, 0.55 + 0.45 * k)
+
+	// Four corner brackets: reads as a target without hiding the thing.
+	seg := f32(7)
+	for sx in ([]f32{-1, 1}) {
+		for sy in ([]f32{-1, 1}) {
+			cx, cy := at.x + sx * r, at.y + sy * r
+			rl.DrawLineV({cx, cy}, {cx - sx * seg, cy}, col)
+			rl.DrawLineV({cx, cy}, {cx, cy - sy * seg}, col)
+		}
+	}
+	rl.DrawCircleV(at, 2, col)
 }
 
 // What you dropped, where you dropped it. Same ember-mote language as a pickup
