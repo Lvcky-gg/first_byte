@@ -30,6 +30,7 @@ levels := [app.State_Id]Level_Info {
 	.None         = {},
 	.Splash       = {},
 	.Main_Menu    = {},
+	.Inventory    = {},
 	.Options      = {},
 	.Pause        = {},
 	.Save_Slots   = {},

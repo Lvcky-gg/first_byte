@@ -26,3 +26,4 @@ nav_left :: proc() -> bool {return input.pressed(.Nav_Left)}
 nav_right :: proc() -> bool {return input.pressed(.Nav_Right)}
 nav_confirm :: proc() -> bool {return input.pressed(.Confirm)}
 nav_back :: proc() -> bool {return input.pressed(.Back)}
+nav_inventory :: proc() -> bool {return input.pressed(.Inventory)}

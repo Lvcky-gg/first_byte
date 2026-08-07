@@ -62,6 +62,14 @@ max_stamina :: proc(c: Character) -> int {
 	return 80 + c.stats.temper * 9
 }
 
+// What the character can carry before the weight starts costing them. Iron, not
+// Temper: Temper is how long you can keep swinging, Iron is what your frame will
+// take. The number the equipment is weighed against lives here; the weighing
+// itself is in the states package, next to the items that have the weights.
+max_load :: proc(c: Character) -> f32 {
+	return 34 + f32(c.stats.iron) * 2.4
+}
+
 soul_level :: proc(c: Character) -> int {
 	s := c.stats
 	return s.iron + s.temper + s.edge + s.charge + s.reading + s.grace

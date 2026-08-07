@@ -15,6 +15,7 @@ import "../assets"
 // `menu.cursor` and knows nothing about any of this. `bind` re-points them.
 Store :: struct {
 	splash: Splash_State,
+	inv:    Inv_State,
 	menu:  Menu_State,
 	level: Level_State,
 	pick:  Pick_State,
@@ -33,6 +34,7 @@ fallback: Store
 
 store: ^Store
 splash: ^Splash_State
+inv: ^Inv_State
 menu: ^Menu_State
 level: ^Level_State
 pick: ^Pick_State
@@ -46,6 +48,7 @@ opts: ^Options_State
 bind :: proc "contextless" (s: ^Store) {
 	store = s
 	splash = &s.splash
+	inv = &s.inv
 	menu = &s.menu
 	level = &s.level
 	pick = &s.pick

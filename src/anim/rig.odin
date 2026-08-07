@@ -276,6 +276,34 @@ apply :: proc(r: ^Rig, model: rl.Model, local: []rl.Transform) {
 	}
 }
 
+// --- sockets ------------------------------------------------------------------
+//
+// A socket is an ordinary bone that deforms nothing and exists to be attached
+// to: `sk_weapon_r` in the hand, `sk_fx_chest` on the sternum. Both greybox and
+// the Mixamo importer build them under those names, so gameplay attaches by
+// name and never by index -- an index moves the moment a rig is re-exported.
+
+SOCKET_WEAPON_R :: "sk_weapon_r"
+SOCKET_FX_CHEST :: "sk_fx_chest"
+
+// -1 when the rig has no such bone. Callers draw nothing rather than guessing.
+bone_index :: proc(model: rl.Model, name: string) -> int {
+	for i in 0 ..< int(model.boneCount) {
+		if strings.trim_right_null(string(model.bones[i].name[:])) == name do return i
+	}
+	return -1
+}
+
+// Where a bone has ended up for the pose that was last applied, in model space.
+// Multiply by the character's own world transform to place something in a hand.
+//
+// Reads `gl`, which `apply` fills -- so this is only meaningful after the frame
+// has been posed, and returns identity before the first pose.
+socket_matrix :: proc(r: ^Rig, index: int) -> rl.Matrix {
+	if !r.loaded || index < 0 || index >= r.bones do return rl.Matrix(1)
+	return trs(r.gl[index])
+}
+
 // Poses the model from a single clip with no blending. Used by the bind-pose
 // fallback and by the verification harness.
 pose_single :: proc(r: ^Rig, model: rl.Model, id: Clip_Id, time: f32, loop := true) {

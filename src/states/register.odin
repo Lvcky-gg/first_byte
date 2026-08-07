@@ -38,6 +38,15 @@ register :: proc(g: ^app.Game) {
 		draw    = options_draw,
 	}
 
+	g.states[.Inventory] = {
+		id      = .Inventory,
+		name    = "the pack",
+		overlay = true, // the zone keeps drawing behind it
+		enter   = inventory_enter,
+		update  = inventory_update,
+		draw    = inventory_draw,
+	}
+
 	g.states[.Pause] = {
 		id      = .Pause,
 		name    = "pause",

@@ -23,6 +23,9 @@ Class_Info :: struct {
 	stats:   app.Stats,
 	quench:  int,
 	model:   assets.Model_Id, // the body worn in a zone
+	// What they come down actually holding. `weapon` above is the fiction of it;
+	// this is the item that ends up in the pack and in the hand.
+	start:   app.Item_Id,
 }
 
 classes := [app.Class_Id]Class_Info {
@@ -36,6 +39,7 @@ classes := [app.Class_Id]Class_Info {
 		stats = {iron = 12, temper = 11, edge = 13, charge = 8, reading = 6, grace = 0},
 		quench = 4,
 		model = .Chr_Player, // still the greybox blockout
+		start = .Wpn_Smiths_Blade,
 	},
 	.Wireweaver = {
 		name = "Wireweaver",
@@ -46,6 +50,7 @@ classes := [app.Class_Id]Class_Info {
 		stats = {iron = 9, temper = 13, edge = 8, charge = 14, reading = 7, grace = 0},
 		quench = 4,
 		model = .Chr_Wireweaver,
+		start = .Wpn_Cabled_Whip,
 	},
 	.Runereader = {
 		name = "Runereader",
@@ -56,6 +61,7 @@ classes := [app.Class_Id]Class_Info {
 		stats = {iron = 7, temper = 9, edge = 7, charge = 9, reading = 15, grace = 0},
 		quench = 3,
 		model = .Chr_Runereader,
+		start = .Wpn_Rune_Blade,
 	},
 }
 
@@ -77,6 +83,9 @@ Gift_Info :: struct {
 	bytes:   int,
 	quench:  int,
 	debt:    int,
+	// A gift that is a physical object goes into the pack, so the player can
+	// look at it and read what it says. That is where the Debt is legible.
+	item:    app.Item_Id,
 }
 
 gifts := [app.Gift_Id]Gift_Info {
@@ -105,6 +114,7 @@ gifts := [app.Gift_Id]Gift_Info {
 		bytes = 1200,
 		quench = 1,
 		debt = 900,
+		item = .Trk_Borrowed_Charm,
 	},
 }
 
@@ -128,4 +138,5 @@ begin_descent :: proc(g: ^app.Game, name: string, class: app.Class_Id, gift: app
 	g.world.debt = gi.debt // hidden from the player; only Reading or a Keeper shows it
 	g.world.degree = .Cinder
 	g.world.location = .Bridge
+	ensure_starting_kit(g)
 }

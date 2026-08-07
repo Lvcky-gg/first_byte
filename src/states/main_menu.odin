@@ -75,6 +75,8 @@ continue_newest :: proc(g: ^app.Game) {
 	slot := app.newest_slot(g)
 	if slot < 0 do return
 	if !app.load_from_slot(g, slot) do return
+	// A save from before the inventory existed loads with an empty pack.
+	ensure_starting_kit(g)
 
 	dest := g.world.location
 	if !app.is_level(dest) do dest = .Bridge

@@ -24,7 +24,13 @@ SAVE_SLOTS :: 3
 // 1 -> 2: added `hp`. A v1 file has no current-HP field at all, and a missing
 // JSON number unmarshals to 0, which would read as a dead character -- so the
 // migration below fills it from the character's Iron instead of trusting it.
-SAVE_VERSION :: 2
+//
+// 2 -> 3: added `items` and `equipped`. A v2 file predates the inventory
+// entirely, so its descent has an empty pack and nothing in hand. It is given
+// its class's starting weapon on load rather than left unarmed -- a character
+// that loads holding nothing cannot attack, which would read as a broken save
+// rather than an old one.
+SAVE_VERSION :: 3
 
 // What the menus need to draw a slot without loading the whole descent.
 Slot_Info :: struct {
@@ -35,6 +41,21 @@ Slot_Info :: struct {
 	location: State_Id,
 	playtime: f64,
 	updated:  i64,
+}
+
+// Named rather than anonymous so the JSON reads as `{"id": ..., "count": ...}`
+// instead of a bare pair, which matters the first time someone edits a save by
+// hand to reproduce a bug.
+@(private = "file")
+Saved_Stack :: struct {
+	id:    Item_Id,
+	count: int,
+}
+
+@(private = "file")
+Saved_Slot :: struct {
+	slot: Equip_Slot,
+	id:   Item_Id,
 }
 
 // The on-disk shape. Deliberately separate from World: the runtime struct is
@@ -50,6 +71,14 @@ Save_File :: struct {
 	stats:     Stats,
 	quench:    int,
 	hp:        int, // since v2
+	// since v3. Written as a list of stacks rather than a fixed array so the
+	// file stays legible and MAX_STACKS can change without a version bump.
+	items:     []Saved_Stack,
+	equipped:  []Saved_Slot,
+	// Also v3. No version bump when this appeared: a file without it unmarshals
+	// to an empty list, which reads as "nothing has been picked up yet" -- the
+	// correct answer for an older file, unlike `hp`, where 0 meant dead.
+	taken:     []u32,
 	bytes:     int,
 	debt:      int,
 	degree:    Degree,
@@ -101,6 +130,21 @@ save_to_slot :: proc(g: ^Game, slot: int) -> bool {
 		if g.world.lit[id] do append(&lit, id)
 	}
 
+	stacks := make([dynamic]Saved_Stack, context.temp_allocator)
+	for i in 0 ..< g.world.inv.count {
+		s := g.world.inv.stacks[i]
+		if s.id != .None && s.count > 0 do append(&stacks, Saved_Stack{s.id, s.count})
+	}
+	worn := make([dynamic]Saved_Slot, context.temp_allocator)
+	for slot in Equip_Slot {
+		if id := g.world.inv.equipped[slot]; id != .None {
+			append(&worn, Saved_Slot{slot, id})
+		}
+	}
+
+	lifted := make([dynamic]u32, context.temp_allocator)
+	for i in 0 ..< g.world.taken.count do append(&lifted, g.world.taken.keys[i])
+
 	c := g.world.character
 	sf := Save_File {
 		version  = SAVE_VERSION,
@@ -112,6 +156,9 @@ save_to_slot :: proc(g: ^Game, slot: int) -> bool {
 		stats    = c.stats,
 		quench   = c.quench,
 		hp       = g.world.hp,
+		items    = stacks[:],
+		equipped = worn[:],
+		taken    = lifted[:],
 		bytes    = g.world.bytes,
 		debt     = g.world.debt,
 		degree   = g.world.degree,
@@ -194,6 +241,23 @@ load_from_slot :: proc(g: ^Game, slot: int) -> bool {
 	// v1 files carry no hp; anything non-positive means "not recorded", which
 	// for a save that was written while the character was alive means full.
 	g.world.hp = sf.version >= 2 && sf.hp > 0 ? sf.hp : max_hp(g.world.character)
+
+	// v2 and earlier have no inventory at all, so this simply reads as empty.
+	// Filling it is not this package's job: what a class starts holding is
+	// content, and `states.ensure_starting_kit` grants it after load -- one path
+	// that covers both a fresh character and an old file.
+	for s in sf.items {
+		if !valid_item(s.id) || s.count <= 0 do continue
+		if g.world.inv.count >= MAX_STACKS do break
+		g.world.inv.stacks[g.world.inv.count] = {id = s.id, count = s.count}
+		g.world.inv.count += 1
+	}
+	for k in sf.taken do mark_taken(&g.world.taken, k)
+	for e in sf.equipped {
+		if !valid_item(e.id) do continue
+		if e.slot < min(Equip_Slot) || e.slot > max(Equip_Slot) do continue
+		g.world.inv.equipped[e.slot] = e.id
+	}
 	g.world.bytes = sf.bytes
 	g.world.debt = sf.debt
 	g.world.degree = sf.degree

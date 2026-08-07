@@ -48,13 +48,21 @@ level_enter :: proc(g: ^app.Game) {
 	g.world.location = id
 	app.autosave(g)
 
+	grip_rot, grip_off := equipped_grip(g)
 	level.in_3d = arena_load(
 		&level.arena,
 		levels[id].arena,
 		f32(app.max_stamina(g.world.character)),
 		class_body(g.world.character.class),
+		equipped_model(g),
+		grip_rot,
+		grip_off,
 	)
 	if level.in_3d {
+		// What the character is carrying taxes the roll and the regen. Applied
+		// after the arena builds its player, and again whenever the inventory
+		// screen changes what is equipped.
+		player_apply_load(&level.arena.p, load_mods(g))
 		// mouse-look owns the pointer while a zone is live
 		rl.DisableCursor()
 	}
@@ -83,6 +91,10 @@ level_update :: proc(g: ^app.Game, dt: f32) {
 		if app.accepts_input(g) && input.pressed(.Pause) {
 			rl.EnableCursor() // hand the pointer back to the pause menu
 			app.push_state(g, .Pause)
+		}
+		if app.accepts_input(g) && input.pressed(.Inventory) {
+			rl.EnableCursor()
+			app.push_state(g, .Inventory)
 		}
 		return
 	}

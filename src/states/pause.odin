@@ -1,6 +1,7 @@
 package states
 
 import "../app"
+import "../input"
 import "../ui"
 import rl "vendor:raylib"
 
@@ -35,7 +36,15 @@ pause_draw :: proc(g: ^app.Game) {
 
 	ui.text_centered(levels[current_level()].name, cx, y, 20, ui.COL_BONE_DIM)
 	y += 52
-	ui.text_centered("[ESC] resume", cx, y, 18, ui.COL_ASH_TEXT)
+	ui.text_centered(
+		rl.TextFormat("[%s] resume", input.prompt_label(.Back)),
+		cx, y, 18, ui.COL_ASH_TEXT,
+	)
+	y += 26
+	ui.text_centered(
+		rl.TextFormat("[%s] the pack", input.prompt_label(.Inventory)),
+		cx, y, 18, ui.COL_ASH_TEXT,
+	)
 	y += 26
 	ui.text_centered("[Q] abandon the descent", cx, y, 18, ui.COL_ASH_TEXT)
 }

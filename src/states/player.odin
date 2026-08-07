@@ -42,6 +42,25 @@ REGEN_DELAY :: f32(0.55) // after the last spend
 // a player at 1 stamina rolls, lands at 0, and rolls again the next frame.
 EXHAUST_RELEASE :: f32(0.25)
 
+// Equip load's tax on the controller. All 1.0 means "carrying nothing that
+// matters", which is what a harness or a debug jump gets -- and note these are
+// multipliers, so a zeroed struct is not "no penalty", it is no stamina regen
+// and a roll that goes nowhere. `player_init` sets LOAD_NONE for that reason.
+Load_Mods :: struct {
+	roll_cost:  f32,
+	regen:      f32,
+	roll_speed: f32,
+}
+
+LOAD_NONE :: Load_Mods{1, 1, 1}
+
+// Set whenever the equipped kit changes -- on entering a zone, and again the
+// moment something is equipped from the inventory screen, or the tax would only
+// apply after a reload.
+player_apply_load :: proc(p: ^Player, m: Load_Mods) {
+	p.load = m
+}
+
 Player :: struct {
 	pos:           Vec3,
 	vel:           Vec3,
@@ -60,6 +79,10 @@ Player :: struct {
 	// B4
 	stamina:       f32,
 	stamina_max:   f32,
+	// What the equipped kit costs. Handed in rather than looked up, the same way
+	// stamina_max is: the controller stays a pure simulation and never learns
+	// what an item is.
+	load:          Load_Mods,
 	exhausted:     bool, // hit zero; locked out until EXHAUST_RELEASE
 	regen_hold:    f32, // seconds left before regen resumes
 	sprinting:     bool,
@@ -91,6 +114,7 @@ player_init :: proc(p: ^Player, at: Vec3, stamina_max: f32 = 100) {
 	p.capsule = phys.DEFAULT_CAPSULE
 	p.stamina_max = max(stamina_max, 1)
 	p.stamina = p.stamina_max
+	p.load = LOAD_NONE // multipliers: zeroed means no regen at all
 }
 
 // Regen, exhaustion release, and the post-spend pause. Separate from movement
@@ -107,7 +131,7 @@ tick_stamina :: proc(p: ^Player, dt: f32) {
 		left -= used
 	}
 	if left > 0 && p.stamina < p.stamina_max {
-		p.stamina = min(p.stamina + STAMINA_REGEN * left, p.stamina_max)
+		p.stamina = min(p.stamina + STAMINA_REGEN * p.load.regen * left, p.stamina_max)
 	}
 	if p.exhausted && p.stamina >= p.stamina_max * EXHAUST_RELEASE {
 		p.exhausted = false
@@ -218,8 +242,9 @@ player_update :: proc(
 		}
 		// Roll commits: it locks its direction on the frame it starts, which is
 		// what makes a dodge readable instead of steerable.
-		if input.pressed(.Roll) && p.grounded && !p.rolling && can_act(p, ROLL_COST) {
-			spend(p, ROLL_COST)
+		roll_cost := ROLL_COST * p.load.roll_cost
+		if input.pressed(.Roll) && p.grounded && !p.rolling && can_act(p, roll_cost) {
+			spend(p, roll_cost)
 			p.rolling = true
 			p.roll_t = 0
 			dir := wish
@@ -237,7 +262,8 @@ player_update :: proc(
 		} else {
 			// ease out, so the roll lands rather than stopping dead
 			k := 1 - (p.roll_t / ROLL_TIME)
-			speed := ROLL_END_SPEED + (ROLL_SPEED - ROLL_END_SPEED) * k * k
+			peak := ROLL_SPEED * p.load.roll_speed
+			speed := ROLL_END_SPEED + (peak - ROLL_END_SPEED) * k * k
 			p.vel.x = p.roll_dir.x * speed
 			p.vel.z = p.roll_dir.z * speed
 			p.vel.y += GRAVITY * dt

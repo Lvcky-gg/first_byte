@@ -38,6 +38,7 @@ Action :: enum u8 {
 	Sprint,
 	Jump,
 	Roll,
+	Inventory,
 	Pause,
 }
 
@@ -152,6 +153,7 @@ defaults :: proc "contextless" () -> Config {
 	b[.Sprint] = {keys = {.LEFT_SHIFT, .RIGHT_SHIFT}, pad = .LEFT_THUMB}
 	b[.Jump] = {keys = {.SPACE, .KEY_NULL}, pad = .RIGHT_FACE_UP}
 	b[.Roll] = {keys = {.LEFT_CONTROL, .KEY_NULL}, pad = .RIGHT_FACE_RIGHT}
+	b[.Inventory] = {keys = {.I, .TAB}, pad = .MIDDLE_LEFT}
 	b[.Pause] = {keys = {.ESCAPE, .KEY_NULL}, pad = .MIDDLE_RIGHT}
 
 	return c

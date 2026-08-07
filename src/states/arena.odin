@@ -26,6 +26,16 @@ Arena :: struct {
 	player:   rl.Model,
 	loaded:   bool,
 	has_body: bool,
+	// The equipped weapon, and where in the rig it hangs. `weapon_bone` is
+	// resolved once at load: bone indices are stable for a given glb, names are
+	// stable across re-exports, so the lookup is by name and the use is by index.
+	weapon:     rl.Model,
+	has_weapon: bool,
+	weapon_bone: int,
+	grip:        rl.Matrix, // how the weapon sits in the fist
+	near_pickup: int, // index into this zone's pickup list, or -1
+	took:        cstring,
+	took_t:      f32,
 	p:        Player,
 	pa:       Player_Anim,
 	cam:      Cam,
@@ -44,6 +54,9 @@ arena_load :: proc(
 	id: assets.Model_Id,
 	stamina_max: f32 = 100,
 	body: assets.Model_Id = .Chr_Player,
+	weapon: assets.Model_Id = .None,
+	grip_rot: Vec3 = {},
+	grip_off: Vec3 = {},
 ) -> bool {
 	arena_unload(a)
 	if id == .None do return false
@@ -69,6 +82,9 @@ arena_load :: proc(
 		}
 	}
 
+	arena_set_weapon(a, weapon, grip_rot, grip_off)
+
+	a.near_pickup = -1
 	player_init(&a.p, SPAWN, stamina_max)
 	a.p.yaw = SPAWN_YAW
 	hud_reset()
@@ -78,11 +94,42 @@ arena_load :: proc(
 	return true
 }
 
+// Puts a different weapon in the hand, or empties it. Called on load and again
+// whenever the inventory screen changes what is equipped -- swapping weapons
+// has to be visible immediately, not after the next zone.
+arena_set_weapon :: proc(a: ^Arena, weapon: assets.Model_Id, grip_rot, grip_off: Vec3) {
+	if a.has_weapon {
+		rl.UnloadModel(a.weapon)
+		a.weapon = {}
+		a.has_weapon = false
+	}
+	a.weapon_bone = -1
+	a.grip =
+		rl.MatrixTranslate(grip_off.x, grip_off.y, grip_off.z) *
+		rl.MatrixRotateXYZ(
+			{grip_rot.x * rl.DEG2RAD, grip_rot.y * rl.DEG2RAD, grip_rot.z * rl.DEG2RAD},
+		)
+
+	if !a.has_body || weapon == .None do return
+	wpath, wok := assets.resolve(assets.Model_Path[weapon])
+	if !wok do return
+
+	a.weapon = rl.LoadModel(wpath)
+	a.has_weapon = a.weapon.meshCount > 0
+	// anim.SOCKET_WEAPON_R is built by both tools/greybox.py and
+	// tools/mixamo_import.py; a rig without it just holds nothing.
+	a.weapon_bone = anim.bone_index(a.player, anim.SOCKET_WEAPON_R)
+	if a.has_weapon && a.weapon_bone < 0 {
+		rl.TraceLog(.WARNING, "ARENA: rig has no " + anim.SOCKET_WEAPON_R + " socket")
+	}
+}
+
 arena_unload :: proc(a: ^Arena) {
 	if a.loaded {
 		player_anim_unload(&a.pa)
 		rl.UnloadModel(a.model)
 		if a.has_body do rl.UnloadModel(a.player)
+		if a.has_weapon do rl.UnloadModel(a.weapon)
 	}
 	phys.world_destroy(&a.world)
 	delete(a.scratch)
@@ -102,6 +149,17 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 		if a.free_fly {
 			if live do rl.UpdateCamera(&a.fly, .FREE)
 			return
+		}
+	}
+
+	// Pickups: nearest in reach, and the press that lifts it.
+	a.near_pickup = pickup_in_reach(g, current_level(), a.p.pos)
+	if a.took_t > 0 do a.took_t = max(a.took_t - dt, 0)
+	if live && a.near_pickup >= 0 && pickup_pressed() {
+		if msg, ok := take_pickup(g, current_level(), a.near_pickup); ok {
+			a.took, a.took_t = msg, 2.2
+		} else if msg != "" {
+			a.took, a.took_t = msg, 2.2
 		}
 	}
 
@@ -151,7 +209,9 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 			{1, 1, 1},
 			ui.COL_BONE,
 		)
+		draw_held_weapon(a)
 	}
+	draw_pickups(g, current_level(), g.time, a.near_pickup)
 
 	when ODIN_DEBUG {
 		if a.show_col do draw_collision(a)
@@ -162,11 +222,59 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 
 	ui.draw_vignette(0.85)
 	hud_draw(g, &a.p, rl.GetFrameTime())
+	draw_pickup_prompt(g, current_level(), a.near_pickup, ss)
+	if a.took_t > 0 {
+		w := ui.text_width(a.took, 18, 1.5)
+		ui.text_at(a.took, {ss.x * 0.5 - w * 0.5, ss.y * 0.72}, 18, ui.fade_col(ui.COL_BONE, min(a.took_t, 1)), 1.5)
+	}
 	draw_zone_banner(g, info, ss)
+	draw_zone_controls(ss)
 
 	when ODIN_DEBUG {
 		if a.show_col || a.free_fly do draw_phys_readout(a, ss)
 	}
+}
+
+// A live zone had no control legend at all, which was fine when there were only
+// two verbs and is not once the pack exists. Dim and out of the way, bottom
+// left, naming whatever the actions are actually bound to.
+@(private = "file")
+draw_zone_controls :: proc(ss: rl.Vector2) {
+	line := rl.TextFormat(
+		"[%s] pack    [%s] dodge    [%s] pause",
+		input.prompt_label(.Inventory),
+		input.prompt_label(.Roll),
+		input.prompt_label(.Pause),
+	)
+	ui.text_at(line, {24, ss.y - 34}, 15, ui.fade_col(ui.COL_ASH_TEXT, 0.75), 1)
+}
+
+// The equipped weapon, drawn into the rig's hand socket.
+//
+// Its transform is the character's world placement times where `sk_weapon_r`
+// ended up for the pose that has just been applied -- so the weapon follows the
+// hand through every clip without knowing any of them exist. A weapon whose art
+// does not exist yet (the whip, the rune blade) simply has no model and is
+// skipped; the class is still playable and still swings.
+@(private = "file")
+draw_held_weapon :: proc(a: ^Arena) {
+	if !a.has_weapon || a.weapon_bone < 0 do return
+
+	// Column-vector convention, so this reads right-to-left: put the weapon
+	// where the hand is, turn it to face the way the body faces, then move it
+	// out to where the body is standing.
+	world :=
+		rl.MatrixTranslate(a.p.pos.x, a.p.pos.y, a.p.pos.z) *
+		rl.MatrixRotateY(a.p.yaw) *
+		anim.socket_matrix(&a.pa.rig, a.weapon_bone) *
+		a.grip
+
+	// DrawModel* cannot take a matrix, so the transform goes on the model
+	// itself. Restored afterwards: `transform` is a field on a shared Model.
+	saved := a.weapon.transform
+	a.weapon.transform = world
+	rl.DrawModel(a.weapon, {}, 1, ui.COL_BONE)
+	a.weapon.transform = saved
 }
 
 @(private = "file")

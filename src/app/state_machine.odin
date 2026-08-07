@@ -11,6 +11,7 @@ State_Id :: enum u8 {
 	None,
 	Splash, // the studio screen, first thing on screen and shown once
 	Main_Menu,
+	Inventory,
 	Options,
 	Pause,
 

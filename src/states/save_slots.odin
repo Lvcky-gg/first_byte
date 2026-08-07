@@ -51,6 +51,7 @@ save_slots_update :: proc(g: ^app.Game, dt: f32) {
 		info := g.slots[slots.cursor]
 		if info.used {
 			if app.load_from_slot(g, slots.cursor) {
+				ensure_starting_kit(g)
 				dest := info.location
 				if !app.is_level(dest) do dest = .Bridge
 				app.goto_state(g, dest)

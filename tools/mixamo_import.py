@@ -50,7 +50,12 @@ FPS = 30  # tools/greybox.py uses this; see ADR-005 on the 1000/17 resample
 # Sockets gameplay attaches by name. Mixamo has no equivalent, so they are
 # rebuilt on the matching Mixamo bone. Names match tools/greybox.py exactly.
 SOCKETS = [
-    ("sk_weapon_r", "RightHand", (0, -0.10, 0)),
+    # Offsets are in Blender world axes, and the direction matters as much as the
+    # position: a bone's own Y axis runs along the bone, and anything attached to
+    # a socket is aligned to that axis. Pointing the weapon socket DOWN from the
+    # hand is what makes a held weapon hang; pointing it forward -- which it did
+    # first -- can only ever make the weapon stick straight out of the fist.
+    ("sk_weapon_r", "RightHand", (0, 0, -0.12)),
     ("sk_fx_chest", "Spine2", (0, -0.08, 0)),
 ]
 

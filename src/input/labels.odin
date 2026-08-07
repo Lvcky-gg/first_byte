@@ -36,6 +36,8 @@ action_label :: proc(a: Action) -> cstring {
 		return "Jump"
 	case .Roll:
 		return "Dodge"
+	case .Inventory:
+		return "Pack"
 	case .Pause:
 		return "Pause"
 	}
@@ -47,6 +49,20 @@ action_label :: proc(a: Action) -> cstring {
 // no way out, which is a support ticket, not a preference.
 essential :: proc(a: Action) -> bool {
 	return a == .Confirm || a == .Back
+}
+
+// What an on-screen prompt should call an action, as the player has it bound
+// right now. Prompts that hardcode a key ("[E] take") start lying the moment
+// anything is rebound -- and lie immediately if the key was never the binding,
+// which is exactly how the pickup prompt shipped wrong the first time.
+prompt_label :: proc(a: Action, allocator := context.temp_allocator) -> cstring {
+	b := cfg.bindings[a]
+	for k in b.keys {
+		if k != .KEY_NULL do return key_label(k, allocator)
+	}
+	if b.mouse != .None do return mouse_label(b.mouse)
+	if b.pad != .UNKNOWN do return pad_label(b.pad)
+	return "--" // genuinely unbound; say so rather than name a key that does nothing
 }
 
 key_label :: proc(k: rl.KeyboardKey, allocator := context.temp_allocator) -> cstring {
