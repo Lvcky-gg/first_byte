@@ -30,6 +30,10 @@ ROLL_TIME :: f32(0.62) // must be <= the roll clip length, or it cuts
 ROLL_SPEED :: f32(7.2)
 ROLL_END_SPEED :: f32(1.4) // what you are left with on recovery
 
+// How much of your movement survives a swing. Souls attacks are not a full
+// freeze; you keep a shuffle so the character never looks stuck.
+ATTACK_MOVE_DAMP :: f32(0.22)
+
 // B4 -- the stamina economy. Souls rules: stamina gates *actions*, never
 // walking, so an empty bar leaves you shuffling and defenceless rather than
 // frozen. Regen pauses briefly after a spend so that spamming is punished by
@@ -45,20 +49,23 @@ EXHAUST_RELEASE :: f32(0.25)
 // Equip load's tax on the controller. All 1.0 means "carrying nothing that
 // matters", which is what a harness or a debug jump gets -- and note these are
 // multipliers, so a zeroed struct is not "no penalty", it is no stamina regen
-// and a roll that goes nowhere. `player_init` sets LOAD_NONE for that reason.
-Load_Mods :: struct {
-	roll_cost:  f32,
-	regen:      f32,
-	roll_speed: f32,
+// and a roll that goes nowhere. `player_init` sets KIT_NONE for that reason.
+Kit :: struct {
+	roll_cost:   f32,
+	regen:       f32,
+	roll_speed:  f32,
+	// Absolute, not a multiplier: it is the equipped weapon's own cost from the
+	// item table. A bare-handed default still has to be payable.
+	attack_cost: f32,
 }
 
-LOAD_NONE :: Load_Mods{1, 1, 1}
+KIT_NONE :: Kit{1, 1, 1, 14}
 
 // Set whenever the equipped kit changes -- on entering a zone, and again the
 // moment something is equipped from the inventory screen, or the tax would only
 // apply after a reload.
-player_apply_load :: proc(p: ^Player, m: Load_Mods) {
-	p.load = m
+player_apply_kit :: proc(p: ^Player, m: Kit) {
+	p.kit = m
 }
 
 Player :: struct {
@@ -82,7 +89,12 @@ Player :: struct {
 	// What the equipped kit costs. Handed in rather than looked up, the same way
 	// stamina_max is: the controller stays a pure simulation and never learns
 	// what an item is.
-	load:          Load_Mods,
+	kit:           Kit,
+	// C1: the swing. Owned by the clip -- player_anim clears it when the
+	// animation finishes, so retiming the attack retimes the commitment and the
+	// two cannot drift apart.
+	attacking:     bool,
+	attack_t:      f32,
 	exhausted:     bool, // hit zero; locked out until EXHAUST_RELEASE
 	regen_hold:    f32, // seconds left before regen resumes
 	sprinting:     bool,
@@ -114,7 +126,7 @@ player_init :: proc(p: ^Player, at: Vec3, stamina_max: f32 = 100) {
 	p.capsule = phys.DEFAULT_CAPSULE
 	p.stamina_max = max(stamina_max, 1)
 	p.stamina = p.stamina_max
-	p.load = LOAD_NONE // multipliers: zeroed means no regen at all
+	p.kit = KIT_NONE // multipliers: zeroed means no regen at all
 }
 
 // Regen, exhaustion release, and the post-spend pause. Separate from movement
@@ -131,7 +143,7 @@ tick_stamina :: proc(p: ^Player, dt: f32) {
 		left -= used
 	}
 	if left > 0 && p.stamina < p.stamina_max {
-		p.stamina = min(p.stamina + STAMINA_REGEN * p.load.regen * left, p.stamina_max)
+		p.stamina = min(p.stamina + STAMINA_REGEN * p.kit.regen * left, p.stamina_max)
 	}
 	if p.exhausted && p.stamina >= p.stamina_max * EXHAUST_RELEASE {
 		p.exhausted = false
@@ -242,7 +254,7 @@ player_update :: proc(
 		}
 		// Roll commits: it locks its direction on the frame it starts, which is
 		// what makes a dodge readable instead of steerable.
-		roll_cost := ROLL_COST * p.load.roll_cost
+		roll_cost := ROLL_COST * p.kit.roll_cost
 		if input.pressed(.Roll) && p.grounded && !p.rolling && can_act(p, roll_cost) {
 			spend(p, roll_cost)
 			p.rolling = true
@@ -252,7 +264,21 @@ player_update :: proc(
 			p.roll_dir = linalg.normalize(dir)
 			p.yaw = math.atan2(p.roll_dir.x, p.roll_dir.z)
 		}
+
+		// The swing. Also a commitment: no cancelling it into a roll yet, which
+		// is a C4 question (attack cancel windows) and not one to guess at now.
+		if input.pressed(.Attack_Light) &&
+		   p.grounded &&
+		   !p.rolling &&
+		   !p.attacking &&
+		   can_act(p, p.kit.attack_cost) {
+			spend(p, p.kit.attack_cost)
+			p.attacking = true
+			p.attack_t = 0
+		}
 	}
+
+	if p.attacking do p.attack_t += dt
 
 	// --- roll owns movement while it runs ---
 	if p.rolling {
@@ -262,7 +288,7 @@ player_update :: proc(
 		} else {
 			// ease out, so the roll lands rather than stopping dead
 			k := 1 - (p.roll_t / ROLL_TIME)
-			peak := ROLL_SPEED * p.load.roll_speed
+			peak := ROLL_SPEED * p.kit.roll_speed
 			speed := ROLL_END_SPEED + (peak - ROLL_END_SPEED) * k * k
 			p.vel.x = p.roll_dir.x * speed
 			p.vel.z = p.roll_dir.z * speed
@@ -300,8 +326,12 @@ player_update :: proc(
 	// A half-pressed stick walks. Full deflection without sprint still tops out
 	// at WALK_SPEED, so sprint remains a deliberate act rather than a stick angle.
 	top := running ? RUN_SPEED : WALK_SPEED
+	if p.attacking do top *= ATTACK_MOVE_DAMP
 	target := wish * (top * throttle)
+	// Swinging plants you. Not frozen -- a souls attack still drifts a little,
+	// and being unable to adjust at all reads as a lockup rather than as weight.
 	accel := p.grounded ? ACCEL : AIR_ACCEL
+	if p.attacking do accel *= ATTACK_MOVE_DAMP
 
 	hv := Vec3{p.vel.x, 0, p.vel.z}
 	if linalg.length2(wish) > 1e-6 {

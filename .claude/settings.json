@@ -160,7 +160,11 @@
       "Bash(XDG_DATA_HOME=__TRACKED_VAR__ odin run .asset_cache/savecheck -out:.asset_cache/savecheck/savecheck)",
       "Bash(python3 -c \"import ast; ast.parse\\(open\\('tools/mixamo_import.py'\\).read\\(\\)\\); print\\('  syntax ok'\\)\")",
       "Bash(rg -n \"defaults ::\" -A 25 src/input/*.odin)",
-      "Bash(rg -n \"^draw_rule|^text_wrapped|^pulse\" src/ui/*.odin)"
+      "Bash(rg -n \"^draw_rule|^text_wrapped|^pulse\" src/ui/*.odin)",
+      "Bash(rm -rf .asset_cache/atkcheck)",
+      "Bash(cd /home/lvcky/first_byte; sed -n '/^WEAPONS = {/,/^}/p' tools/greybox.py; grep -n \"make_weapon\\\\|--shape\" tools/greybox.py | head)",
+      "Bash(blender -b -P tools/greybox.py -- weapon wpn_rune_blade --shape shortblade)",
+      "Bash(blender -b -P tools/greybox.py -- weapon wpn_cabled_whip --shape whip)"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",

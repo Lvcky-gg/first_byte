@@ -144,7 +144,11 @@ RIG = [
     ("shin.R",      (-0.06, 0, 0.28), (-0.06, 0, 0.05), "thigh.R", True),
     ("foot.R",      (-0.06, 0, 0.05), (-0.06, -0.08, 0.02), "shin.R", True),
     # Sockets. Gameplay attaches by name; see the model-pipeline skill.
-    ("sk_weapon_r", (-0.11, 0, 0.46), (-0.11, -0.10, 0.46), "hand.R", False),
+    # Points DOWN out of the fist, not forward. A bone's own Y axis runs along
+    # the bone and anything socketed to it aligns to that axis, so this is what
+    # decides whether a held weapon hangs or sticks out sideways. Must match
+    # tools/mixamo_import.py, or the same weapon needs a different grip per rig.
+    ("sk_weapon_r", (-0.11, 0, 0.46), (-0.11, 0, 0.34), "hand.R", False),
     ("sk_fx_chest", (0, -0.06, 0.80), (0, -0.14, 0.80), "chest", False),
 ]
 
@@ -360,6 +364,17 @@ WEAPONS = {
     "hammer": [((0.26, 0.26, 0.34), (0, 0, 1.15)), ((0.07, 0.07, 1.00), (0, 0, 0.50))],
     "axe":    [((0.05, 0.30, 0.42), (0, 0.14, 1.05)), ((0.06, 0.06, 1.10), (0, 0, 0.55))],
     "spear":  [((0.05, 0.05, 0.34), (0, 0, 1.85)), ((0.045, 0.045, 1.70), (0, 0, 0.85))],
+    # The Runereader's short blade: same silhouette as the sword, two-thirds the
+    # reach, because the class is meant to feel frail up close.
+    "shortblade": [((0.07, 0.025, 0.70), (0, 0, 0.62)), ((0.22, 0.05, 0.05), (0, 0, 0.26)),
+                   ((0.045, 0.045, 0.22), (0, 0, 0.13))],
+    # The Wireweaver's cabled whip. Coiled at rest, so the blockout is a handle
+    # and a stack of loops rather than a line -- a whip drawn straight would read
+    # as a bad spear, and the silhouette is the whole job of a greybox.
+    "whip":   [((0.05, 0.05, 0.24), (0, 0, 0.12)),
+               ((0.20, 0.20, 0.045), (0, 0, 0.30)),
+               ((0.17, 0.17, 0.045), (0, 0, 0.36)),
+               ((0.14, 0.14, 0.045), (0, 0, 0.42))],
 }
 
 

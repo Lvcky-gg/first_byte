@@ -29,9 +29,10 @@ Item_Info :: struct {
 	// What the hand actually holds, drawn at the rig's sk_weapon_r socket.
 	model:     assets.Model_Id,
 	// How the model sits in the fist, in degrees about the socket's own axes.
-	// Per-item rather than one global convention because the FBX importer
-	// recomputes bone axes per rig, so "along the grip" is not the same
-	// direction twice. TUNING: these are first guesses and want a pass in-game.
+	// -90 about X is the greybox weapon convention: those models run along +Y
+	// from a grip at the origin, and the socket points down out of the fist, so
+	// this is what makes a weapon hang at the side instead of jutting forward.
+	// Per-item because a weapon authored to another convention will differ.
 	grip_rot:  rl.Vector3,
 	grip_off:  rl.Vector3,
 	// Weapons only: what the moveset asks of the character.
@@ -52,14 +53,13 @@ items := [app.Item_Id]Item_Info {
 		weight = 6.5,
 		stack_max = 1,
 		model = .Wpn_Smiths_Blade,
-		grip_rot = {90, 0, 0},
+		grip_rot = {-90, 0, 0},
 		damage = 42,
 		stamina = 18,
 	},
-	// The whip and the rune blade have no model yet. `model = .None` resolves to
-	// nothing and simply does not draw, the same way a cutscene shot with no
-	// frame yet is reported rather than fatal -- the class can still be played
-	// and the weapon still swings.
+	// Both of these carry greybox blockouts, not art. Two of the three classes
+	// were starting with empty hands, which reads as a bug rather than as
+	// missing art -- a blockout in the fist is honest and testable.
 	.Wpn_Cabled_Whip = {
 		name = "Cabled Whip",
 		fiction = "A live line, coiled and still warm. You spliced it yourself, which is why you know exactly how far you can trust it.",
@@ -68,6 +68,8 @@ items := [app.Item_Id]Item_Info {
 		tint = ui.COL_HOT,
 		weight = 3.5,
 		stack_max = 1,
+		model = .Wpn_Cabled_Whip,
+		grip_rot = {-90, 0, 0},
 		damage = 31,
 		stamina = 14,
 	},
@@ -79,6 +81,8 @@ items := [app.Item_Id]Item_Info {
 		tint = ui.COL_TEAL,
 		weight = 2.5,
 		stack_max = 1,
+		model = .Wpn_Rune_Blade,
+		grip_rot = {-90, 0, 0},
 		damage = 27,
 		stamina = 12,
 	},
@@ -91,7 +95,7 @@ items := [app.Item_Id]Item_Info {
 		weight = 11.0,
 		stack_max = 1,
 		model = .Wpn_Forge_Hammer,
-		grip_rot = {90, 0, 0},
+		grip_rot = {-90, 0, 0},
 		damage = 68,
 		stamina = 31,
 	},
@@ -276,7 +280,7 @@ starting_quench :: proc(g: ^app.Game) -> int {
 // swap to a heavy weapon mid-fight and roll as if they had not.
 equipment_changed :: proc(g: ^app.Game) {
 	if level_is_3d() {
-		player_apply_load(&level.arena.p, load_mods(g))
+		player_apply_kit(&level.arena.p, kit_for(g))
 		rot, off := equipped_grip(g)
 		arena_set_weapon(&level.arena, equipped_model(g), rot, off)
 	}
@@ -291,14 +295,17 @@ equip_load :: proc(g: ^app.Game) -> f32 {
 	return total
 }
 
-// The controller's view of what is being carried. One call so a caller cannot
-// apply half of it.
-load_mods :: proc(g: ^app.Game) -> Load_Mods {
+// The controller's view of the equipped kit: what the load costs, and what the
+// weapon in hand costs to swing. One call so a caller cannot apply half of it.
+kit_for :: proc(g: ^app.Game) -> Kit {
 	band := load_band(g)
-	return Load_Mods {
+	held := items[app.equipped(&g.world.inv, .Weapon)]
+	return Kit {
 		roll_cost = load_roll_cost(band),
 		regen = load_regen(band),
 		roll_speed = load_roll_speed(band),
+		// Bare-handed still swings, and still costs something.
+		attack_cost = held.stamina > 0 ? held.stamina : KIT_NONE.attack_cost,
 	}
 }
 

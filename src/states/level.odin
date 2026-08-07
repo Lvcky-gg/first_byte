@@ -62,7 +62,7 @@ level_enter :: proc(g: ^app.Game) {
 		// What the character is carrying taxes the roll and the regen. Applied
 		// after the arena builds its player, and again whenever the inventory
 		// screen changes what is equipped.
-		player_apply_load(&level.arena.p, load_mods(g))
+		player_apply_kit(&level.arena.p, kit_for(g))
 		// mouse-look owns the pointer while a zone is live
 		rl.DisableCursor()
 	}

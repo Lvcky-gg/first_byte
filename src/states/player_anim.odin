@@ -20,6 +20,7 @@ Anim_State :: enum u8 {
 	Run,
 	Jump,
 	Roll,
+	Attack,
 }
 
 // Cross-fade lengths, per transition into a state. A roll has to commit
@@ -30,6 +31,9 @@ BLEND_TO_RUN :: f32(0.12)
 // A jump leaves the ground on one frame; easing into it reads as floating.
 BLEND_TO_JUMP :: f32(0.08)
 BLEND_TO_ROLL :: f32(0.06)
+// A swing has to start on the frame it is pressed or the weapon feels like it
+// belongs to someone else. Shortest blend in the game, deliberately.
+BLEND_TO_ATTACK :: f32(0.05)
 
 // Below this the character is standing still as far as animation is concerned.
 WALK_ANIM_SPEED :: f32(0.35)
@@ -108,6 +112,8 @@ clip_for :: proc(s: Anim_State) -> anim.Clip_Id {
 		return .Jump
 	case .Roll:
 		return .Roll
+	case .Attack:
+		return .Attack_Light_1
 	}
 	return .Idle
 }
@@ -144,6 +150,8 @@ resolve_clip :: proc(r: ^anim.Rig, s: Anim_State) -> anim.Clip_Id {
 		return first_of(r, .Jump, .Idle)
 	case .Roll:
 		return first_of(r, .Roll, .Idle, .Walk)
+	case .Attack:
+		return first_of(r, .Attack_Light_1, .Idle)
 	}
 	return .Idle
 }
@@ -161,6 +169,8 @@ blend_for :: proc(s: Anim_State) -> f32 {
 		return BLEND_TO_JUMP
 	case .Roll:
 		return BLEND_TO_ROLL
+	case .Attack:
+		return BLEND_TO_ATTACK
 	}
 	return BLEND_TO_IDLE
 }
@@ -170,7 +180,7 @@ blend_for :: proc(s: Anim_State) -> f32 {
 // clip's. Looping it would restart the takeoff mid-flight.
 @(private = "file")
 loops :: proc(s: Anim_State) -> bool {
-	return s != .Roll && s != .Jump
+	return s != .Roll && s != .Jump && s != .Attack
 }
 
 // Starts a cross-fade into `to`, keeping the outgoing clip frozen in time so
@@ -202,6 +212,8 @@ player_anim_update :: proc(pa: ^Player_Anim, p: ^Player, model: rl.Model, dt: f3
 	if p.rolling {
 		// A roll off a ledge stays a roll; it owns the character until it ends.
 		transition(pa, .Roll)
+	} else if p.attacking {
+		transition(pa, .Attack)
 	} else if !p.grounded && anim.has_clip(&pa.rig, .Jump) {
 		// Gated on the clip existing so a body without one keeps doing what it
 		// did before jump was a state -- the greybox blockout reads its
@@ -221,6 +233,14 @@ player_anim_update :: proc(pa: ^Player_Anim, p: ^Player, model: rl.Model, dt: f3
 	// animation moves the window with it instead of desyncing from it.
 	p.invulnerable =
 		pa.state == .Roll && anim.window_active(player_anim_progress(pa), ROLL_IFRAMES)
+
+	// The clip ends the swing, not a timer. ADR-005's rule: a duration written
+	// down beside an animation is a duration that will drift from it. A body
+	// with no attack clip has zero length, so progress reads 1 immediately and
+	// the attack ends the same frame rather than locking the character.
+	if pa.state == .Attack && player_anim_progress(pa) >= 1 {
+		p.attacking = false
+	}
 
 	// --- sample, blend, pose ---
 	r := &pa.rig
@@ -255,6 +275,8 @@ player_anim_state_name :: proc(pa: ^Player_Anim) -> cstring {
 		return "jump"
 	case .Roll:
 		return "roll"
+	case .Attack:
+		return "attack"
 	}
 	return "?"
 }
