@@ -175,7 +175,9 @@
       "Bash(tools/asset_build.sh --force levels)",
       "Bash(blender -b -P tools/greybox.py -- arena env_cathedral_arena)",
       "Bash(sed -n '/case .Strike:/,/if e.t >= ENEMY_STRIKE/p' src/states/enemy.odin)",
-      "Bash(sed -n '/resolve_player_swing :: proc/,/^}/p' src/states/arena.odin)"
+      "Bash(sed -n '/resolve_player_swing :: proc/,/^}/p' src/states/arena.odin)",
+      "Bash(mkdir -p .asset_cache/flask)",
+      "Bash(rm -rf .asset_cache/flask)"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",

@@ -34,6 +34,15 @@ ROLL_END_SPEED :: f32(1.4) // what you are left with on recovery
 // freeze; you keep a shuffle so the character never looks stuck.
 ATTACK_MOVE_DAMP :: f32(0.22)
 
+// The flask. Slow on purpose: drinking has to be a decision with a cost, and
+// the cost is the window it leaves open. An enemy's recovery is 0.70s, so a
+// 1.15s drink does not fit inside one -- you have to make room for it.
+DRINK_TIME :: f32(1.15)
+// When the heal actually lands. Rolling before this cancels the heal and the
+// charge is still gone, which is the souls bargain: you committed.
+DRINK_HEAL_AT :: f32(0.55)
+DRINK_MOVE_DAMP :: f32(0.30)
+
 // B4 -- the stamina economy. Souls rules: stamina gates *actions*, never
 // walking, so an empty bar leaves you shuffling and defenceless rather than
 // frozen. Regen pauses briefly after a spend so that spamming is punished by
@@ -104,6 +113,11 @@ Player :: struct {
 	// is the whole difference between circling something and running past it.
 	locked:        bool,
 	lock_at:       Vec3,
+	// D3: the flask. Set by the arena, which owns the charges and the HP; the
+	// controller only knows that drinking plants you and that rolling ends it.
+	drinking:      bool,
+	drink_t:       f32,
+	drink_seq:     u32,
 	exhausted:     bool, // hit zero; locked out until EXHAUST_RELEASE
 	regen_hold:    f32, // seconds left before regen resumes
 	sprinting:     bool,
@@ -266,6 +280,10 @@ player_update :: proc(
 		roll_cost := ROLL_COST * p.kit.roll_cost
 		if input.pressed(.Roll) && p.grounded && !p.rolling && can_act(p, roll_cost) {
 			spend(p, roll_cost)
+			// Rolling out of a drink is allowed and costs you the charge. That
+			// is the point: committing to a heal in front of something that can
+			// still reach you is a real mistake to make.
+			p.drinking = false
 			p.rolling = true
 			p.roll_t = 0
 			dir := wish
@@ -289,6 +307,10 @@ player_update :: proc(
 	}
 
 	if p.attacking do p.attack_t += dt
+	if p.drinking {
+		p.drink_t += dt
+		if p.drink_t >= DRINK_TIME do p.drinking = false
+	}
 
 	// --- roll owns movement while it runs ---
 	if p.rolling {
@@ -346,11 +368,13 @@ player_update :: proc(
 	// at WALK_SPEED, so sprint remains a deliberate act rather than a stick angle.
 	top := running ? RUN_SPEED : WALK_SPEED
 	if p.attacking do top *= ATTACK_MOVE_DAMP
+	if p.drinking do top *= DRINK_MOVE_DAMP
 	target := wish * (top * throttle)
 	// Swinging plants you. Not frozen -- a souls attack still drifts a little,
 	// and being unable to adjust at all reads as a lockup rather than as weight.
 	accel := p.grounded ? ACCEL : AIR_ACCEL
 	if p.attacking do accel *= ATTACK_MOVE_DAMP
+	if p.drinking do accel *= DRINK_MOVE_DAMP
 
 	hv := Vec3{p.vel.x, 0, p.vel.z}
 	if linalg.length2(wish) > 1e-6 {

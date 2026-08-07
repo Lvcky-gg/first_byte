@@ -38,6 +38,8 @@ action_label :: proc(a: Action) -> cstring {
 		return "Dodge"
 	case .Attack_Light:
 		return "Light attack"
+	case .Flask:
+		return "Quench"
 	case .Lock_On:
 		return "Lock on"
 	case .Inventory:

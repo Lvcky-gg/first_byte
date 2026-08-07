@@ -25,7 +25,17 @@ ST_H :: f32(10)
 @(private)
 Hud_State :: struct {
 	hp_lag: f32,
+	// Set when a charge is spent, so the readout acknowledges it. Without this
+	// the only sign the flask went off is the bar moving, and a heal you cannot
+	// see costing a charge you cannot see is how a player stops trusting it.
+	quench_flash: f32,
 	ready:  bool,
+}
+
+QUENCH_FLASH_TIME :: f32(0.6)
+
+hud_flash_quench :: proc() {
+	hud.quench_flash = QUENCH_FLASH_TIME
 }
 
 hud_reset :: proc() {
@@ -101,7 +111,12 @@ hud_draw :: proc(g: ^app.Game, p: ^Player, dt: f32) {
 	// --- Quench charges, bottom left ---
 	ss := ui.screen_size()
 	qy := ss.y - 62
-	ui.text_at(rl.TextFormat("QUENCH  %d", c.quench), {x, qy}, 17, ui.COL_BONE_DIM, 1.5)
+	q_col := ui.COL_BONE_DIM
+	if hud.quench_flash > 0 {
+		hud.quench_flash = max(hud.quench_flash - dt, 0)
+		q_col = rl.ColorLerp(ui.COL_BONE_DIM, ui.COL_HOT, hud.quench_flash / QUENCH_FLASH_TIME)
+	}
+	ui.text_at(rl.TextFormat("QUENCH  %d", c.quench), {x, qy}, 17, q_col, 1.5)
 
 	// --- Bytes, bottom right. Debt is never shown: "a debt you cannot see". ---
 	label := rl.TextFormat("%d", g.world.bytes)

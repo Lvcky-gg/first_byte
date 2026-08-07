@@ -49,6 +49,8 @@ Arena :: struct {
 	hitstop:     f32,
 	shake:       f32,
 	hurt_flash:  f32, // red at the edges when the player is the one hit
+	heal_flash:  f32,
+	drink_healed: bool, // this drink has already landed its heal
 	// D3: dying. The character stays on the floor for a beat before the world
 	// takes them back to the beacon, because a respawn that is instant reads as
 	// a teleport bug rather than as a death.
@@ -201,6 +203,11 @@ LOCK_BREAK :: f32(22)
 LOCK_CAM_EASE :: f32(9) // how fast the camera swings round to the target
 LOCK_PITCH :: f32(-0.10) // looking very slightly down, so both bodies frame
 
+// A fraction of the pool rather than a flat number, so the flask keeps pace
+// with Iron instead of becoming irrelevant by the second level-up.
+QUENCH_HEAL_FRACTION :: f32(0.45)
+HEAL_FLASH_TIME :: f32(0.45)
+
 DEATH_HOLD :: f32(3.0) // on the floor before the world resets you
 STAIN_REACH :: f32(2.0)
 
@@ -224,6 +231,7 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 	if a.hurt_flash > 0 do a.hurt_flash = max(a.hurt_flash - dt, 0)
 
 	if a.stain_msg > 0 do a.stain_msg = max(a.stain_msg - dt, 0)
+	if a.heal_flash > 0 do a.heal_flash = max(a.heal_flash - dt, 0)
 
 	// Everything below this line runs on scaled time.
 	dt := a.hitstop > 0 ? dt * HITSTOP_SCALE : dt
@@ -279,6 +287,34 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 		a.lock_t = 0
 	}
 	arena_tick_lock(a, live, dt)
+
+	// --- the flask ---
+	// Owned here rather than in the controller: the charges and the HP live in
+	// the world, and player.odin is not allowed to know what a world is.
+	// Refused at full health, so a mis-press cannot burn a charge for nothing.
+	if live &&
+	   input.pressed(.Flask) &&
+	   !a.p.drinking &&
+	   !a.p.rolling &&
+	   !a.p.attacking &&
+	   a.p.grounded &&
+	   g.world.character.quench > 0 &&
+	   g.world.hp < app.max_hp(g.world.character) {
+		g.world.character.quench -= 1
+		a.p.drinking = true
+		a.p.drink_t = 0
+		a.p.drink_seq += 1
+		a.drink_healed = false
+	}
+	// The heal lands part-way through, not on the press. Roll out before this
+	// and the charge is gone with nothing to show for it.
+	if a.p.drinking && !a.drink_healed && a.p.drink_t >= DRINK_HEAL_AT {
+		a.drink_healed = true
+		full := app.max_hp(g.world.character)
+		g.world.hp = min(g.world.hp + int(f32(full) * QUENCH_HEAL_FRACTION), full)
+		a.heal_flash = HEAL_FLASH_TIME
+		hud_flash_quench()
+	}
 
 	// Mouse-look is ignored while locked: the camera belongs to the target.
 	if live && a.lock < 0 do cam_look(&a.cam, input.look_delta(dt))
@@ -512,6 +548,11 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 		k := a.hurt_flash / SHAKE_ON_HURT
 		rl.DrawRectangleV({0, 0}, ss, ui.fade_col(ui.COL_BLOOD, 0.35 * k))
 	}
+	if a.heal_flash > 0 {
+		// Warm rather than green: the Quench is a forge thing, not a potion.
+		k := a.heal_flash / HEAL_FLASH_TIME
+		rl.DrawRectangleV({0, 0}, ss, ui.fade_col(ui.COL_HOT, 0.16 * k))
+	}
 	hud_draw(g, &a.p, rl.GetFrameTime())
 	draw_pickup_prompt(&a.level, a.near_pickup, ss)
 	if a.took_t > 0 {
@@ -538,10 +579,11 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 @(private = "file")
 draw_zone_controls :: proc(ss: rl.Vector2) {
 	line := rl.TextFormat(
-		"[%s] attack    [%s] lock on    [%s] dodge    [%s] pack    [%s] pause",
+		"[%s] attack    [%s] lock on    [%s] dodge    [%s] quench    [%s] pack    [%s] pause",
 		input.prompt_label(.Attack_Light),
 		input.prompt_label(.Lock_On),
 		input.prompt_label(.Roll),
+		input.prompt_label(.Flask),
 		input.prompt_label(.Inventory),
 		input.prompt_label(.Pause),
 	)

@@ -20,6 +20,7 @@ Anim_State :: enum u8 {
 	Run,
 	Jump,
 	Roll,
+	Drink,
 	Attack,
 }
 
@@ -34,6 +35,8 @@ BLEND_TO_ROLL :: f32(0.06)
 // A swing has to start on the frame it is pressed or the weapon feels like it
 // belongs to someone else. Shortest blend in the game, deliberately.
 BLEND_TO_ATTACK :: f32(0.05)
+// Raising a flask is a slower, softer motion than a swing.
+BLEND_TO_DRINK :: f32(0.14)
 
 // Below this the character is standing still as far as animation is concerned.
 WALK_ANIM_SPEED :: f32(0.35)
@@ -68,6 +71,7 @@ Player_Anim :: struct {
 	blend_dur: f32,
 	// Which swing is currently playing; see Player.attack_seq.
 	attack_seq: u32,
+	drink_seq:  u32,
 	ready:     bool,
 }
 
@@ -114,6 +118,8 @@ clip_for :: proc(s: Anim_State) -> anim.Clip_Id {
 		return .Jump
 	case .Roll:
 		return .Roll
+	case .Drink:
+		return .Drink
 	case .Attack:
 		return .Attack_Light_1
 	}
@@ -152,6 +158,11 @@ resolve_clip :: proc(r: ^anim.Rig, s: Anim_State) -> anim.Clip_Id {
 		return first_of(r, .Jump, .Idle)
 	case .Roll:
 		return first_of(r, .Roll, .Idle, .Walk)
+	case .Drink:
+		// No body has a drink clip yet. Falling back to idle means the character
+		// stands still for the duration rather than freezing mid-stride, and the
+		// moment one is imported it plays with no other change.
+		return first_of(r, .Drink, .Idle)
 	case .Attack:
 		return first_of(r, .Attack_Light_1, .Idle)
 	}
@@ -171,6 +182,8 @@ blend_for :: proc(s: Anim_State) -> f32 {
 		return BLEND_TO_JUMP
 	case .Roll:
 		return BLEND_TO_ROLL
+	case .Drink:
+		return BLEND_TO_DRINK
 	case .Attack:
 		return BLEND_TO_ATTACK
 	}
@@ -182,7 +195,7 @@ blend_for :: proc(s: Anim_State) -> f32 {
 // clip's. Looping it would restart the takeoff mid-flight.
 @(private = "file")
 loops :: proc(s: Anim_State) -> bool {
-	return s != .Roll && s != .Jump && s != .Attack
+	return s != .Roll && s != .Jump && s != .Attack && s != .Drink
 }
 
 // Starts a cross-fade into `to`, keeping the outgoing clip frozen in time so
@@ -214,6 +227,12 @@ player_anim_update :: proc(pa: ^Player_Anim, p: ^Player, model: rl.Model, dt: f3
 	if p.rolling {
 		// A roll off a ledge stays a roll; it owns the character until it ends.
 		transition(pa, .Roll)
+	} else if p.drinking {
+		if p.drink_seq != pa.drink_seq {
+			pa.drink_seq = p.drink_seq
+			pa.state = .Idle // same re-entry trap as the swing; see attack_seq
+		}
+		transition(pa, .Drink)
 	} else if p.attacking {
 		if p.attack_seq != pa.attack_seq {
 			pa.attack_seq = p.attack_seq
@@ -285,6 +304,8 @@ player_anim_state_name :: proc(pa: ^Player_Anim) -> cstring {
 		return "jump"
 	case .Roll:
 		return "roll"
+	case .Drink:
+		return "drink"
 	case .Attack:
 		return "attack"
 	}

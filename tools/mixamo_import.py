@@ -43,7 +43,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 # Must match clip_name in src/anim/rig.odin. A clip not in this set has no
 # Clip_Id to be looked up by, so importing it would be dead weight in the glb.
-CLIPS = ("idle", "walk", "run", "jump", "roll", "attack_light_1", "stagger", "death")
+CLIPS = ("idle", "walk", "run", "jump", "roll", "drink", "attack_light_1", "stagger", "death")
 
 FPS = 30  # tools/greybox.py uses this; see ADR-005 on the 1000/17 resample
 
