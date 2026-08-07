@@ -13,61 +13,17 @@ import rl "vendor:raylib"
 // nudging a pickup while blocking out a zone must not hand it back to every
 // save that already took it. See `app.pickup_key`.
 
-Pickup :: struct {
-	item:  app.Item_Id,
-	count: int,
-	pos:   Vec3,
-}
-
-MAX_ZONE_PICKUPS :: 16
-
-Zone_Pickups :: struct {
-	list:  [MAX_ZONE_PICKUPS]Pickup,
-	count: int,
-}
-
 // Reach of the prompt, in metres. Generous: a souls player should not have to
 // hunt for the exact tile, and there is nothing else to press here.
 PICKUP_REACH :: f32(1.9)
 
-pickups := [app.State_Id]Zone_Pickups {
-	.Bridge = {
-		count = 4,
-		list = {
-			0 = {.Csm_Solder_Draught, 2, {-4.0, 0.3, 4.0}},
-			1 = {.Mat_Scrap_Iron, 12, {5.5, 0.3, 2.0}},
-			2 = {.Wpn_Forge_Hammer, 1, {0.0, 0.3, -6.0}},
-			3 = {.Csm_Kindling, 1, {-6.5, 0.3, -2.5}},
-			4 ..< MAX_ZONE_PICKUPS = {},
-		},
-	},
-	// Zones with no geometry yet have nothing to lie on.
-	.None = {},
-	.Splash = {},
-	.Main_Menu = {},
-	.Inventory = {},
-	.Options = {},
-	.Pause = {},
-	.Save_Slots = {},
-	.Class_Select = {},
-	.Creation = {},
-	.Cutscene = {},
-	.Cathedral = {},
-	.Wilds = {},
-	.Forge_Heart = {},
-	.Silent_Catch = {},
-	.Leak = {},
-	.Well = {},
-	.First_Byte = {},
-}
 
 // Which pickup the player is standing close enough to take, or -1.
-pickup_in_reach :: proc(g: ^app.Game, zone: app.State_Id, at: Vec3) -> int {
-	z := &pickups[zone]
+pickup_in_reach :: proc(ld: ^Level_Data, g: ^app.Game, zone: app.State_Id, at: Vec3) -> int {
 	best, best_d := -1, PICKUP_REACH * PICKUP_REACH
-	for i in 0 ..< z.count {
+	for p, i in ld.pickups {
 		if app.was_taken(&g.world.taken, app.pickup_key(zone, i)) do continue
-		d := linalg.length2(z.list[i].pos - at)
+		d := linalg.length2(vec(p.pos) - at)
 		if d <= best_d {
 			best, best_d = i, d
 		}
@@ -77,12 +33,13 @@ pickup_in_reach :: proc(g: ^app.Game, zone: app.State_Id, at: Vec3) -> int {
 
 // Lifting one. Refuses rather than destroys when the pack is full -- the item
 // stays on the ground, which is the only answer that cannot lose anything.
-take_pickup :: proc(g: ^app.Game, zone: app.State_Id, index: int) -> (cstring, bool) {
-	z := &pickups[zone]
-	if index < 0 || index >= z.count do return "", false
-	p := z.list[index]
+take_pickup :: proc(ld: ^Level_Data, g: ^app.Game, zone: app.State_Id, index: int) -> (cstring, bool) {
+	if index < 0 || index >= len(ld.pickups) do return "", false
+	p := ld.pickups[index]
+	item, known := item_by_name(p.id)
+	if !known do return "", false
 
-	got := give_item(g, p.item, p.count)
+	got := give_item(g, item, p.count)
 	if got <= 0 do return "the pack will hold no more", false
 
 	app.mark_taken(&g.world.taken, app.pickup_key(zone, index))
@@ -90,7 +47,7 @@ take_pickup :: proc(g: ^app.Game, zone: app.State_Id, index: int) -> (cstring, b
 	// convention is that the world writes itself rather than the player saving.
 	app.autosave(g)
 
-	name := items[p.item].name
+	name := items[item].name
 	if got > 1 do return rl.TextFormat("%s  x%d", name, got), true
 	return name, true
 }
@@ -99,13 +56,11 @@ take_pickup :: proc(g: ^app.Game, zone: app.State_Id, index: int) -> (cstring, b
 
 // No art yet, so a pickup is a low ember-lit mote that bobs. It reads as
 // "something is here" without pretending to be the object itself.
-draw_pickups :: proc(g: ^app.Game, zone: app.State_Id, time: f32, near: int) {
-	z := &pickups[zone]
-	for i in 0 ..< z.count {
+draw_pickups :: proc(ld: ^Level_Data, g: ^app.Game, zone: app.State_Id, time: f32, near: int) {
+	for p, i in ld.pickups {
 		if app.was_taken(&g.world.taken, app.pickup_key(zone, i)) do continue
-		p := z.list[i]
 		bob := 0.10 * ui.pulse(time + f32(i) * 0.7, 1.1)
-		at := p.pos + Vec3{0, bob, 0}
+		at := vec(p.pos) + Vec3{0, bob, 0}
 		col := i == near ? ui.COL_HOT : ui.COL_EMBER
 		rl.DrawSphere(at, 0.11, ui.fade_col(col, 0.85))
 		rl.DrawSphereWires(at, 0.22, 6, 6, ui.fade_col(col, 0.25))
@@ -114,10 +69,12 @@ draw_pickups :: proc(g: ^app.Game, zone: app.State_Id, time: f32, near: int) {
 
 // The "press to take" line, drawn with the HUD rather than in 3D so it is
 // always legible regardless of what is behind it.
-draw_pickup_prompt :: proc(g: ^app.Game, zone: app.State_Id, near: int, ss: rl.Vector2) {
-	if near < 0 do return
-	p := pickups[zone].list[near]
-	label := items[p.item].name
+draw_pickup_prompt :: proc(ld: ^Level_Data, near: int, ss: rl.Vector2) {
+	if near < 0 || near >= len(ld.pickups) do return
+	p := ld.pickups[near]
+	item, known := item_by_name(p.id)
+	if !known do return
+	label := items[item].name
 	key := input.prompt_label(.Confirm)
 	line :=
 		p.count > 1 \

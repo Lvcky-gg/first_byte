@@ -165,7 +165,17 @@
       "Bash(cd /home/lvcky/first_byte; sed -n '/^WEAPONS = {/,/^}/p' tools/greybox.py; grep -n \"make_weapon\\\\|--shape\" tools/greybox.py | head)",
       "Bash(blender -b -P tools/greybox.py -- weapon wpn_rune_blade --shape shortblade)",
       "Bash(blender -b -P tools/greybox.py -- weapon wpn_cabled_whip --shape whip)",
-      "Bash(blender -b --python-exit-code 1 -P tools/stage_generated.py -- --in .asset_cache/Mechanical_Anvil.glb --out art_src/models/props/prp_anvil.blend --tris 5000 --tex 1024 --height 0.9)"
+      "Bash(blender -b --python-exit-code 1 -P tools/stage_generated.py -- --in .asset_cache/Mechanical_Anvil.glb --out art_src/models/props/prp_anvil.blend --tris 5000 --tex 1024 --height 0.9)",
+      "Bash(rg -n \"json\" src/states/cutscene.odin src/assets/*.odin)",
+      "Bash(sed 's|.*/||')",
+      "Bash(rg -n \"^pickups :=|^spawns :=|^props :=|SPAWN ::\" src/states/*.odin)",
+      "Bash(blender -b art_src/models/environment/env_cathedral_arena.blend --python-exit-code 1 -P /tmp/claude-1000/-home-lvcky-first-byte/a285eb33-a5d2-44ef-a227-1beace765d5c/scratchpad/migrate_markers.py)",
+      "Bash(blender -b art_src/models/environment/env_cathedral_arena.blend --python-exit-code 1 -P tools/level_build.py -- --out assets/levels/bridge.json)",
+      "Bash(tools/asset_build.sh levels *)",
+      "Bash(tools/asset_build.sh --force levels)",
+      "Bash(blender -b -P tools/greybox.py -- arena env_cathedral_arena)",
+      "Bash(sed -n '/case .Strike:/,/if e.t >= ENEMY_STRIKE/p' src/states/enemy.odin)",
+      "Bash(sed -n '/resolve_player_swing :: proc/,/^}/p' src/states/arena.odin)"
     ],
     "additionalDirectories": [
       "/home/lvcky/first_byte",

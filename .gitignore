@@ -16,3 +16,4 @@ art_src/**
 
 # Pipeline scratch
 .asset_cache/
+__pycache__/

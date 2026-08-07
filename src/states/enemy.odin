@@ -33,6 +33,11 @@ ENEMY_SIGHT :: f32(13) // notices you inside this
 ENEMY_LEASH :: f32(22) // gives up past this from where it started
 ENEMY_SPEED :: f32(3.1) // slower than the player's run, faster than their walk
 ENEMY_REACH :: f32(2.1) // starts a swing inside this
+// A swing is a swing, not a sphere. Range alone let a thrall hit a player
+// standing behind it, beside it, or four metres above it on a ledge -- all of
+// which it did, because the only test was horizontal distance.
+ENEMY_ARC :: f32(0.35) // cos of the half-angle: about 70 degrees either side
+ENEMY_HIGH :: f32(1.5) // vertical reach; a ledge is out of its league
 ENEMY_TURN :: f32(6) // radians/sec; slow enough to be circled
 
 ENEMY_WIND_UP :: f32(0.45) // the tell
@@ -59,32 +64,6 @@ Enemy :: struct {
 	clip_t:   f32,
 }
 
-// Where they stand. A table like `pickups`, for the same reason.
-Zone_Spawns :: struct {
-	at:    [MAX_ENEMIES]Vec3,
-	count: int,
-}
-
-spawns := [app.State_Id]Zone_Spawns {
-	.Bridge = {count = 2, at = {0 = {3.5, 0.2, -3.0}, 1 = {-5.0, 0.2, -7.5}, 2 ..< MAX_ENEMIES = {}}},
-	.None = {},
-	.Splash = {},
-	.Main_Menu = {},
-	.Inventory = {},
-	.Options = {},
-	.Pause = {},
-	.Save_Slots = {},
-	.Class_Select = {},
-	.Creation = {},
-	.Cutscene = {},
-	.Cathedral = {},
-	.Wilds = {},
-	.Forge_Heart = {},
-	.Silent_Catch = {},
-	.Leak = {},
-	.Well = {},
-	.First_Byte = {},
-}
 
 // Roughly chest height on a 1.8 m body: where a swing connects and where the
 // enemy aims. A single point rather than a capsule is enough while there is one
@@ -158,10 +137,12 @@ enemy_update :: proc(
 	to_player.y = 0
 	dist := linalg.length(to_player)
 
-	// Face the player whenever it is aware of them. Slowly, so a player who
-	// keeps moving can get behind it -- that is the whole counterplay to a
-	// telegraphed swing.
-	if e.state != .Hurt && dist > 0.01 {
+	// Face the player only while it is free to. Once it commits to a swing it
+	// stops tracking -- an enemy that keeps turning through its own wind-up
+	// cannot be dodged by moving, which makes the telegraph decorative and
+	// circling pointless. Committing is what makes the tell mean something.
+	tracking := e.state == .Idle || e.state == .Chase
+	if tracking && dist > 0.01 {
 		want := math.atan2(to_player.x, to_player.z)
 		e.yaw = approach_angle(e.yaw, want, ENEMY_TURN * dt)
 	}
@@ -193,7 +174,7 @@ enemy_update :: proc(
 		}
 
 	case .Strike:
-		if !e.hit_done && dist <= ENEMY_REACH + 0.4 {
+		if !e.hit_done && enemy_can_reach(e, p) {
 			e.hit_done = true
 			// i-frames are the point of the roll; this is the first thing that
 			// ever reads them.
@@ -217,6 +198,21 @@ enemy_update :: proc(
 	// are a standing condition rather than a one-shot action.
 	loop := e.clip == .Idle || e.clip == .Run
 	anim.pose_single(&e.rig, model, e.clip, e.clip_t, loop)
+}
+
+// Whether this enemy's swing actually reaches the player: in front, in range,
+// and at roughly the same height.
+enemy_can_reach :: proc(e: ^Enemy, p: ^Player) -> bool {
+	to := p.pos - e.pos
+	if abs(to.y) > ENEMY_HIGH do return false
+
+	flat := Vec3{to.x, 0, to.z}
+	d := linalg.length(flat)
+	if d > ENEMY_REACH + 0.4 do return false
+	if d < 0.01 do return true // standing inside it; call that a hit
+
+	facing := Vec3{math.sin(e.yaw), 0, math.cos(e.yaw)}
+	return linalg.dot(flat / d, facing) >= ENEMY_ARC
 }
 
 // Where a swing has to reach to connect with this enemy.

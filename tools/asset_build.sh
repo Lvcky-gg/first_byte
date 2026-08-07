@@ -29,7 +29,7 @@ for a in "$@"; do
     *) STAGES+=("$a") ;;
   esac
 done
-[[ ${#STAGES[@]} -eq 0 ]] && STAGES=(models textures ui fonts audio vo cutscenes catalog)
+[[ ${#STAGES[@]} -eq 0 ]] && STAGES=(models levels textures ui fonts audio vo cutscenes catalog)
 
 has_stage() { local s; for s in "${STAGES[@]}"; do [[ "$s" == "$1" ]] && return 0; done; return 1; }
 newer() { [[ $FORCE == 1 ]] && return 0; [[ ! -f "$2" || "$1" -nt "$2" ]]; }
@@ -72,6 +72,30 @@ if has_stage models; then
     n=$((n+1))
   done < <(find art_src/models -name '*.blend' -print0 2>/dev/null)
   echo "  $n model(s) exported"
+fi
+
+# --- levels ------------------------------------------------------------------
+if has_stage levels; then
+  say "levels  art_src/models/environment/*.blend -> assets/levels/*.json"
+  n=0
+  mkdir -p assets/levels
+  # A zone's .blend carries its geometry AND its markers -- where the player
+  # starts, what is lying about, what is waiting. The geometry half is exported
+  # by the models stage above; this is the other half. A .blend with no `zone`
+  # property is not a level and is skipped rather than failing the build.
+  while IFS= read -r -d '' blend; do
+    zone="$(blender -b "$blend" --python-expr \
+      'import bpy;z=bpy.context.scene.get("zone");print("ZONE:"+str(z) if z else "ZONE:")' \
+      2>/dev/null | sed -n 's/^ZONE://p' | head -1)"
+    [[ -n "$zone" ]] || continue
+    out="assets/levels/$zone.json"
+    newer "$blend" "$out" || continue
+    blender -b "$blend" --python-exit-code 1 -P tools/level_build.py -- --out "$out" \
+      2>&1 | grep -E '^  |level_build:' || true
+    [[ ${PIPESTATUS[0]} -eq 0 ]] || { echo "  FAILED: $zone" >&2; exit 1; }
+    n=$((n+1))
+  done < <(find art_src/models/environment -name '*.blend' -print0 2>/dev/null)
+  echo "  $n level(s)"
 fi
 
 # --- textures ----------------------------------------------------------------

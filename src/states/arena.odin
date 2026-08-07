@@ -61,6 +61,7 @@ Arena :: struct {
 	lock:        int,
 	lock_t:      f32,
 
+	level:       Level_Data, // markers authored in Blender
 	props:       Prop_Models,
 	near_pickup: int, // index into this zone's pickup list, or -1
 	took:        cstring,
@@ -113,15 +114,17 @@ arena_load :: proc(
 
 	arena_set_weapon(a, weapon, grip_rot, grip_off)
 
+	level_data_load(&a.level, current_level())
 	arena_spawn_enemies(a, id)
-	props_load(&a.props, current_level())
+	props_load(&a.props, &a.level)
 
 	a.near_pickup = -1
 	a.lock = -1
-	player_init(&a.p, SPAWN, stamina_max)
-	a.p.yaw = SPAWN_YAW
+	start, start_yaw := level_start(&a.level)
+	player_init(&a.p, start, stamina_max)
+	a.p.yaw = start_yaw
 	hud_reset()
-	cam_init(&a.cam, SPAWN_YAW)
+	cam_init(&a.cam, start_yaw)
 	a.fly = a.cam.rl_cam
 	a.loaded = true
 	return true
@@ -131,8 +134,7 @@ arena_load :: proc(
 @(private = "file")
 arena_spawn_enemies :: proc(a: ^Arena, zone_model: assets.Model_Id) {
 	zone := current_level()
-	sp := spawns[zone]
-	if sp.count == 0 do return
+	if len(a.level.spawns) == 0 do return
 
 	path, ok := assets.resolve(assets.Model_Path[.Chr_Candle_Thrall])
 	if !ok do return
@@ -141,8 +143,8 @@ arena_spawn_enemies :: proc(a: ^Arena, zone_model: assets.Model_Id) {
 	a.has_enemies = a.enemy_model.meshCount > 0
 	if !a.has_enemies do return
 
-	for i in 0 ..< min(sp.count, MAX_ENEMIES) {
-		enemy_spawn(&a.enemies[i], sp.at[i], a.enemy_model, path)
+	for i in 0 ..< min(len(a.level.spawns), MAX_ENEMIES) {
+		enemy_spawn(&a.enemies[i], vec(a.level.spawns[i].pos), a.enemy_model, path)
 	}
 }
 
@@ -185,6 +187,7 @@ arena_unload :: proc(a: ^Arena) {
 		for i in 0 ..< MAX_ENEMIES do enemy_unload(&a.enemies[i])
 		if a.has_enemies do rl.UnloadModel(a.enemy_model)
 		props_unload(&a.props)
+		level_data_unload(&a.level)
 	}
 	phys.world_destroy(&a.world)
 	delete(a.scratch)
@@ -261,10 +264,10 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 	}
 
 	// Pickups: nearest in reach, and the press that lifts it.
-	a.near_pickup = pickup_in_reach(g, current_level(), a.p.pos)
+	a.near_pickup = pickup_in_reach(&a.level, g, current_level(), a.p.pos)
 	if a.took_t > 0 do a.took_t = max(a.took_t - dt, 0)
 	if live && a.near_pickup >= 0 && pickup_pressed() {
-		if msg, ok := take_pickup(g, current_level(), a.near_pickup); ok {
+		if msg, ok := take_pickup(&a.level, g, current_level(), a.near_pickup); ok {
 			a.took, a.took_t = msg, 2.2
 		} else if msg != "" {
 			a.took, a.took_t = msg, 2.2
@@ -292,6 +295,7 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 		for i in 0 ..< MAX_ENEMIES {
 			e := &a.enemies[i]
 			enemy_update(e, g, &a.p, &a.world, a.enemy_model, &a.scratch, dt)
+			_ = e
 			if e.landed {
 				e.landed = false
 				a.hitstop = HITSTOP_HURT
@@ -300,6 +304,7 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 			}
 		}
 		resolve_player_swing(a, g)
+		separate_bodies(a)
 	}
 
 	// The arena is a box; falling out of it should not be a soft-lock while
@@ -422,17 +427,19 @@ arena_respawn :: proc(a: ^Arena, g: ^app.Game) {
 	a.dead = false
 	a.dead_t = 0
 	g.world.hp = app.max_hp(g.world.character)
-	player_init(&a.p, SPAWN, f32(app.max_stamina(g.world.character)))
-	a.p.yaw = SPAWN_YAW
+	start, start_yaw := level_start(&a.level)
+	player_init(&a.p, start, f32(app.max_stamina(g.world.character)))
+	a.p.yaw = start_yaw
 	player_apply_kit(&a.p, kit_for(g))
-	cam_init(&a.cam, SPAWN_YAW)
+	cam_init(&a.cam, start_yaw)
 
 	// Everything the zone holds comes back, which is what makes a beacon a
 	// checkpoint rather than a save point.
 	for i in 0 ..< MAX_ENEMIES {
 		if a.enemies[i].alive || a.enemies[i].hp <= 0 {
-			sp := spawns[current_level()]
-			if i < sp.count do enemy_spawn(&a.enemies[i], sp.at[i], a.enemy_model, a.enemy_path)
+			if i < len(a.level.spawns) {
+				enemy_spawn(&a.enemies[i], vec(a.level.spawns[i].pos), a.enemy_model, a.enemy_path)
+			}
 		}
 	}
 	app.autosave(g)
@@ -486,10 +493,10 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 		)
 		draw_held_weapon(a)
 	}
-	props_draw(&a.props, current_level(), g.time)
+	props_draw(&a.props, &a.level, g.time)
 	draw_enemies(a)
 	draw_stain(g, g.time)
-	draw_pickups(g, current_level(), g.time, a.near_pickup)
+	draw_pickups(&a.level, g, current_level(), g.time, a.near_pickup)
 
 	when ODIN_DEBUG {
 		if a.show_col do draw_collision(a)
@@ -506,7 +513,7 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 		rl.DrawRectangleV({0, 0}, ss, ui.fade_col(ui.COL_BLOOD, 0.35 * k))
 	}
 	hud_draw(g, &a.p, rl.GetFrameTime())
-	draw_pickup_prompt(g, current_level(), a.near_pickup, ss)
+	draw_pickup_prompt(&a.level, a.near_pickup, ss)
 	if a.took_t > 0 {
 		w := ui.text_width(a.took, 18, 1.5)
 		ui.text_at(a.took, {ss.x * 0.5 - w * 0.5, ss.y * 0.72}, 18, ui.fade_col(ui.COL_BONE, min(a.took_t, 1)), 1.5)
@@ -543,6 +550,33 @@ draw_zone_controls :: proc(ss: rl.Vector2) {
 	ui.text_at(line, {24, ss.y - 18}, 14, ui.fade_col(ui.COL_ASH_TEXT, 0.6), 1)
 }
 
+// Nothing in the collision world is dynamic, so two capsules will happily stand
+// in the same square metre -- the player could walk straight through a thrall
+// and end up inside it. That is not only ugly: point blank is where the swing
+// used to miss, so it hid a real bug.
+//
+// The enemy takes the whole push rather than sharing it. Moving the player by
+// hand here would bypass phys.move and could shove them into a wall; an enemy
+// pushed somewhere awkward resolves it on its next chase step.
+@(private = "file")
+separate_bodies :: proc(a: ^Arena) {
+	want := a.p.capsule.radius * 2
+	for i in 0 ..< MAX_ENEMIES {
+		e := &a.enemies[i]
+		if !enemy_alive(e) do continue
+		d := e.pos - a.p.pos
+		d.y = 0
+		dist := linalg.length(d)
+		if dist >= want do continue
+		if dist < 1e-4 {
+			// Exactly co-located: pick a direction rather than divide by zero.
+			e.pos += Vec3{want, 0, 0}
+			continue
+		}
+		e.pos += (d / dist) * (want - dist)
+	}
+}
+
 // C1: when the player's swing actually connects.
 //
 // The damage window is a FRACTION of the attack clip, exactly like the roll's
@@ -553,12 +587,25 @@ ATTACK_ACTIVE :: anim.Window {
 	to   = 0.55,
 }
 
-// How far from the hand the blade reaches, and how fat the test is. A sphere
-// swept along the weapon rather than a real hull: with one attack and no
-// directional damage, a hull would cost a lot and change nothing a player
-// could feel.
+// How far the blade reaches from the body, and how fat the test is.
+//
+// The test is a CAPSULE from the chest to the tip, not a sphere at the tip.
+// A sphere out at arm's length leaves a dead zone from the body to 0.75 m --
+// and since nothing stops the player walking into an enemy, point blank is
+// exactly where the fight happens. Measured before the fix: every swing from
+// 0.0 to 0.6 m missed, which reads as "enemies don't take damage".
 ATTACK_REACH :: f32(1.5)
 ATTACK_RADIUS :: f32(0.75)
+
+// Distance from a point to a segment. The whole difference between a swing that
+// connects along its length and one that only connects at its end.
+@(private = "file")
+point_to_segment :: proc(p, a, b: Vec3) -> f32 {
+	ab := b - a
+	den := linalg.dot(ab, ab)
+	t := den > 1e-6 ? clamp(linalg.dot(p - a, ab) / den, 0, 1) : 0
+	return linalg.length(p - (a + ab * t))
+}
 
 @(private = "file")
 resolve_player_swing :: proc(a: ^Arena, g: ^app.Game) {
@@ -568,7 +615,8 @@ resolve_player_swing :: proc(a: ^Arena, g: ^app.Game) {
 	// Out from the character along its facing, at chest height: where the arc
 	// of a one-handed swing actually passes.
 	facing := Vec3{math.sin(a.p.yaw), 0, math.cos(a.p.yaw)}
-	tip := a.p.pos + Vec3{0, 1.0, 0} + facing * ATTACK_REACH
+	chest := a.p.pos + Vec3{0, 1.0, 0}
+	tip := chest + facing * ATTACK_REACH
 
 	damage := items[app.equipped(&g.world.inv, .Weapon)].damage
 	if damage <= 0 do damage = 10 // bare hands still count for something
@@ -576,7 +624,7 @@ resolve_player_swing :: proc(a: ^Arena, g: ^app.Game) {
 	for i in 0 ..< MAX_ENEMIES {
 		e := &a.enemies[i]
 		if !enemy_alive(e) do continue
-		if linalg.length(enemy_center(e) - tip) > ATTACK_RADIUS do continue
+		if point_to_segment(enemy_center(e), chest, tip) > ATTACK_RADIUS do continue
 		killed := enemy_hurt(e, damage)
 		// One hit per swing. Without this the window connects every frame it is
 		// open and a single press kills anything.
