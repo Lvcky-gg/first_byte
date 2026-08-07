@@ -95,6 +95,18 @@ mark_taken :: proc(t: ^Taken, key: u32) {
 	t.count += 1
 }
 
+// What was dropped at a death site. `zone` of .None means there is nothing out
+// there -- either it has been recovered, or the character has never died.
+Stain :: struct {
+	zone:  State_Id,
+	pos:   [3]f32,
+	bytes: int,
+}
+
+stain_pending :: proc(s: ^Stain) -> bool {
+	return s.zone != .None && s.bytes > 0
+}
+
 // A save may name an item this build has dropped. Refusing it is better than
 // carrying a garbage enum into a table lookup.
 valid_item :: proc(id: Item_Id) -> bool {

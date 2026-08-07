@@ -30,6 +30,10 @@ World :: struct {
 	hp:        int, // current; the cap is derived from Iron via max_hp
 	inv:       Inventory,
 	taken:     Taken, // pickups already lifted, so they stay lifted
+	// D3: what you dropped where you died. One only -- dying again while it is
+	// still out there loses the old one, which is the whole tension of the
+	// mechanic and the reason it is not simply a refund.
+	stain:     Stain,
 	bytes:     int,
 	debt:      int, // hidden from the player by design -- see the doctrine
 	degree:    Degree,

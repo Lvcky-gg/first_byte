@@ -53,6 +53,7 @@ Enemy :: struct {
 	state:    Enemy_State,
 	t:        f32, // seconds in the current state
 	hit_done: bool, // this swing has already landed; one hit per swing
+	landed:   bool, // set the frame it connects; the arena consumes it
 	rig:      anim.Rig,
 	clip:     anim.Clip_Id,
 	clip_t:   f32,
@@ -198,6 +199,7 @@ enemy_update :: proc(
 			// ever reads them.
 			if !p.invulnerable {
 				g.world.hp = max(g.world.hp - ENEMY_DAMAGE, 0)
+				e.landed = true // the arena turns this into hitstop and shake
 			}
 		}
 		if e.t >= ENEMY_STRIKE do enemy_go(e, .Recover, .Attack_Light_1)

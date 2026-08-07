@@ -8,6 +8,7 @@ import "../phys"
 import "../ui"
 import "core:math"
 import "core:math/linalg"
+import "core:math/rand"
 import rl "vendor:raylib"
 
 // The 3D scene a zone runs in. A zone with no arena model in its Level_Info
@@ -38,9 +39,23 @@ Arena :: struct {
 	// time rather than all sharing one pose.
 	enemies:     [MAX_ENEMIES]Enemy,
 	enemy_model: rl.Model,
+	enemy_path:  cstring, // kept so a respawn can rebuild each enemy's rig
 	has_enemies: bool,
 	swing_done:  bool, // this swing has already connected; one hit per press
 	hit_flash:   f32,
+	// Feel, not simulation. Hitstop briefly slows the whole zone on a connect --
+	// it is the cheapest thing in games that makes a hit land, and without it a
+	// blade passing through a body reads as passing *by* it.
+	hitstop:     f32,
+	shake:       f32,
+	hurt_flash:  f32, // red at the edges when the player is the one hit
+	// D3: dying. The character stays on the floor for a beat before the world
+	// takes them back to the beacon, because a respawn that is instant reads as
+	// a teleport bug rather than as a death.
+	dead:        bool,
+	dead_t:      f32,
+	stain_msg:   f32, // "bytes recovered", briefly
+
 	near_pickup: int, // index into this zone's pickup list, or -1
 	took:        cstring,
 	took_t:      f32,
@@ -114,6 +129,7 @@ arena_spawn_enemies :: proc(a: ^Arena, zone_model: assets.Model_Id) {
 	path, ok := assets.resolve(assets.Model_Path[.Chr_Candle_Thrall])
 	if !ok do return
 	a.enemy_model = rl.LoadModel(path)
+	a.enemy_path = path
 	a.has_enemies = a.enemy_model.meshCount > 0
 	if !a.has_enemies do return
 
@@ -166,9 +182,55 @@ arena_unload :: proc(a: ^Arena) {
 	a^ = {}
 }
 
+DEATH_HOLD :: f32(3.0) // on the floor before the world resets you
+STAIN_REACH :: f32(2.0)
+
+// How long the world holds still on a connect, and how far down. Short enough
+// that it never reads as a stutter, long enough to feel like contact.
+HITSTOP_HIT :: f32(0.085) // the player connecting
+HITSTOP_HURT :: f32(0.055) // the player being hit
+HITSTOP_SCALE :: f32(0.06)
+
+SHAKE_ON_HURT :: f32(0.22)
+SHAKE_AMOUNT :: f32(0.07)
+
 arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 	if !a.loaded do return
 	live := app.accepts_input(g)
+
+	// Timers that must keep running at real speed, or hitstop would extend
+	// itself forever.
+	if a.hitstop > 0 do a.hitstop = max(a.hitstop - dt, 0)
+	if a.shake > 0 do a.shake = max(a.shake - dt, 0)
+	if a.hurt_flash > 0 do a.hurt_flash = max(a.hurt_flash - dt, 0)
+
+	if a.stain_msg > 0 do a.stain_msg = max(a.stain_msg - dt, 0)
+
+	// Everything below this line runs on scaled time.
+	dt := a.hitstop > 0 ? dt * HITSTOP_SCALE : dt
+
+	// --- dying ---
+	if a.dead {
+		a.dead_t += dt
+		player_anim_update(&a.pa, &a.p, a.player, dt)
+		if a.dead_t >= DEATH_HOLD do arena_respawn(a, g)
+		return
+	}
+	if g.world.hp <= 0 {
+		arena_die(a, g)
+		return
+	}
+
+	// Walking back over what you dropped takes it back.
+	if app.stain_pending(&g.world.stain) && g.world.stain.zone == current_level() {
+		at := Vec3{g.world.stain.pos[0], g.world.stain.pos[1], g.world.stain.pos[2]}
+		if linalg.length(a.p.pos - at) < STAIN_REACH {
+			g.world.bytes += g.world.stain.bytes
+			g.world.stain = {}
+			a.stain_msg = 2.4
+			app.autosave(g)
+		}
+	}
 
 	when ODIN_DEBUG {
 		if live && rl.IsKeyPressed(.F2) do a.show_col = !a.show_col
@@ -205,7 +267,14 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 
 	if a.has_enemies {
 		for i in 0 ..< MAX_ENEMIES {
-			enemy_update(&a.enemies[i], g, &a.p, &a.world, a.enemy_model, &a.scratch, dt)
+			e := &a.enemies[i]
+			enemy_update(e, g, &a.p, &a.world, a.enemy_model, &a.scratch, dt)
+			if e.landed {
+				e.landed = false
+				a.hitstop = HITSTOP_HURT
+				a.shake = SHAKE_ON_HURT
+				a.hurt_flash = SHAKE_ON_HURT
+			}
 		}
 		resolve_player_swing(a, g)
 	}
@@ -217,12 +286,69 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 	}
 }
 
+// Dying drops every Byte you were carrying where you fell, and loses whatever
+// was already lying out there. That second half is the whole mechanic: a stain
+// you can always go back for is a refund, not a risk.
+@(private = "file")
+arena_die :: proc(a: ^Arena, g: ^app.Game) {
+	a.dead = true
+	a.dead_t = 0
+	a.p.attacking = false
+	a.p.rolling = false
+	a.p.vel = {}
+
+	if g.world.bytes > 0 {
+		g.world.stain = app.Stain {
+			zone  = current_level(),
+			pos   = {a.p.pos.x, a.p.pos.y, a.p.pos.z},
+			bytes = g.world.bytes,
+		}
+		g.world.bytes = 0
+	}
+	// Death is one of the points the fiction pauses at, so it is one of the
+	// points the slot is written -- you cannot reload to undo it.
+	app.autosave(g)
+}
+
+@(private = "file")
+arena_respawn :: proc(a: ^Arena, g: ^app.Game) {
+	a.dead = false
+	a.dead_t = 0
+	g.world.hp = app.max_hp(g.world.character)
+	player_init(&a.p, SPAWN, f32(app.max_stamina(g.world.character)))
+	a.p.yaw = SPAWN_YAW
+	player_apply_kit(&a.p, kit_for(g))
+	cam_init(&a.cam, SPAWN_YAW)
+
+	// Everything the zone holds comes back, which is what makes a beacon a
+	// checkpoint rather than a save point.
+	for i in 0 ..< MAX_ENEMIES {
+		if a.enemies[i].alive || a.enemies[i].hp <= 0 {
+			sp := spawns[current_level()]
+			if i < sp.count do enemy_spawn(&a.enemies[i], sp.at[i], a.enemy_model, a.enemy_path)
+		}
+	}
+	app.autosave(g)
+}
+
 @(private = "file")
 active_camera :: proc(a: ^Arena) -> rl.Camera3D {
 	when ODIN_DEBUG {
 		if a.free_fly do return a.fly
 	}
-	return a.cam.rl_cam
+	cam := a.cam.rl_cam
+	if a.shake > 0 {
+		// Offset the eye, not the target: shaking the target swings the whole
+		// view and reads as the world moving rather than the head being hit.
+		k := a.shake / SHAKE_ON_HURT
+		amp := SHAKE_AMOUNT * k * k
+		cam.position += Vec3 {
+			rand.float32_range(-amp, amp),
+			rand.float32_range(-amp, amp),
+			rand.float32_range(-amp, amp),
+		}
+	}
+	return cam
 }
 
 arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
@@ -254,6 +380,7 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 		draw_held_weapon(a)
 	}
 	draw_enemies(a)
+	draw_stain(g, g.time)
 	draw_pickups(g, current_level(), g.time, a.near_pickup)
 
 	when ODIN_DEBUG {
@@ -264,6 +391,10 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 	rl.EndMode3D()
 
 	ui.draw_vignette(0.85)
+	if a.hurt_flash > 0 {
+		k := a.hurt_flash / SHAKE_ON_HURT
+		rl.DrawRectangleV({0, 0}, ss, ui.fade_col(ui.COL_BLOOD, 0.35 * k))
+	}
 	hud_draw(g, &a.p, rl.GetFrameTime())
 	draw_pickup_prompt(g, current_level(), a.near_pickup, ss)
 	if a.took_t > 0 {
@@ -272,6 +403,12 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 	}
 	draw_zone_banner(g, info, ss)
 	draw_zone_controls(ss)
+	if a.stain_msg > 0 {
+		line: cstring = "BYTES RECOVERED"
+		w := ui.text_width(line, 20, 3)
+		ui.text_at(line, {ss.x * 0.5 - w * 0.5, ss.y * 0.30}, 20, ui.COL_HOT, 3)
+	}
+	if a.dead do draw_death(a, ss)
 
 	when ODIN_DEBUG {
 		if a.show_col || a.free_fly do draw_phys_readout(a, ss)
@@ -326,11 +463,14 @@ resolve_player_swing :: proc(a: ^Arena, g: ^app.Game) {
 		e := &a.enemies[i]
 		if !enemy_alive(e) do continue
 		if linalg.length(enemy_center(e) - tip) > ATTACK_RADIUS do continue
-		enemy_hurt(e, damage)
+		killed := enemy_hurt(e, damage)
 		// One hit per swing. Without this the window connects every frame it is
 		// open and a single press kills anything.
 		a.swing_done = true
 		a.hit_flash = HIT_FLASH_TIME
+		// A kill holds a beat longer. It is the only feedback that the thing is
+		// actually dead before the death clip has played.
+		a.hitstop = killed ? HITSTOP_HIT * 1.6 : HITSTOP_HIT
 		break
 	}
 }
@@ -354,6 +494,9 @@ draw_enemies :: proc(a: ^Arena) {
 		tint := ui.COL_BONE_DIM
 		if col, telling := enemy_telegraph(e); telling do tint = col
 		if e.state == .Dead do tint = ui.fade_col(ui.COL_ASH_TEXT, 0.7)
+		// Whited out for the instant after a connect: the hit register, which
+		// the hitstop then holds long enough to see.
+		if e.state == .Hurt && e.t < HIT_FLASH_TIME do tint = rl.WHITE
 
 		rl.DrawModelEx(
 			a.enemy_model,
@@ -364,6 +507,28 @@ draw_enemies :: proc(a: ^Arena) {
 			tint,
 		)
 	}
+}
+
+// What you dropped, where you dropped it. Same ember-mote language as a pickup
+// because it is one -- it just happens to be yours.
+@(private = "file")
+draw_stain :: proc(g: ^app.Game, time: f32) {
+	if !app.stain_pending(&g.world.stain) do return
+	if g.world.stain.zone != current_level() do return
+	at := Vec3{g.world.stain.pos[0], g.world.stain.pos[1] + 0.25, g.world.stain.pos[2]}
+	pulse := 0.55 + 0.45 * ui.pulse(time, 0.9)
+	rl.DrawSphere(at, 0.20, ui.fade_col(ui.COL_BLOOD, pulse))
+	rl.DrawSphereWires(at, 0.42, 8, 8, ui.fade_col(ui.COL_EMBER, 0.30 * pulse))
+}
+
+@(private = "file")
+draw_death :: proc(a: ^Arena, ss: rl.Vector2) {
+	// Fades up rather than cutting: the beat is the point of it.
+	k := clamp(a.dead_t / 1.2, 0, 1)
+	rl.DrawRectangleV({0, 0}, ss, {0, 0, 0, u8(180 * k)})
+	line: cstring = "YOU HAVE GONE COLD"
+	w := ui.text_width(line, 42, 6)
+	ui.text_at(line, {ss.x * 0.5 - w * 0.5, ss.y * 0.42}, 42, ui.fade_col(ui.COL_BLOOD, k), 6)
 }
 
 // The equipped weapon, drawn into the rig's hand socket.

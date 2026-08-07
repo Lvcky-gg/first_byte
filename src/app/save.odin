@@ -79,6 +79,9 @@ Save_File :: struct {
 	// to an empty list, which reads as "nothing has been picked up yet" -- the
 	// correct answer for an older file, unlike `hp`, where 0 meant dead.
 	taken:     []u32,
+	// Also additive within v3: an absent stain reads as "nothing dropped", which
+	// is right for any older file.
+	stain:     Stain,
 	bytes:     int,
 	debt:      int,
 	degree:    Degree,
@@ -159,6 +162,7 @@ save_to_slot :: proc(g: ^Game, slot: int) -> bool {
 		items    = stacks[:],
 		equipped = worn[:],
 		taken    = lifted[:],
+		stain    = g.world.stain,
 		bytes    = g.world.bytes,
 		debt     = g.world.debt,
 		degree   = g.world.degree,
@@ -253,6 +257,9 @@ load_from_slot :: proc(g: ^Game, slot: int) -> bool {
 		g.world.inv.count += 1
 	}
 	for k in sf.taken do mark_taken(&g.world.taken, k)
+	if sf.stain.zone >= State_Id(0) && sf.stain.zone <= max(State_Id) {
+		g.world.stain = sf.stain
+	}
 	for e in sf.equipped {
 		if !valid_item(e.id) do continue
 		if e.slot < min(Equip_Slot) || e.slot > max(Equip_Slot) do continue
