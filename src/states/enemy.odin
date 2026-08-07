@@ -49,6 +49,15 @@ ENEMY_DEATH_HOLD :: f32(2.5) // lies there this long, then stops being drawn
 ENEMY_DAMAGE :: 42
 ENEMY_HP :: 60 // two hits from a Smith's Blade. "Killed easily", as asked.
 
+// What a thrall is worth. A constant while there is one kind of enemy; it moves
+// into an enemy table the moment there are two, the same way item stats live in
+// `items` rather than in the code that swings them.
+//
+// Priced against the Forge: a level at starting stats costs 496, so this is
+// four kills. Two thralls per rest cycle means a level is roughly two trips out
+// and back -- close enough to souls pacing to start tuning from.
+ENEMY_BYTES :: 124
+
 Enemy :: struct {
 	alive:    bool,
 	pos:      Vec3,

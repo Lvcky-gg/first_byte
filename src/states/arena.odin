@@ -57,6 +57,8 @@ Arena :: struct {
 	dead:        bool,
 	dead_t:      f32,
 	stain_msg:   f32, // "bytes recovered", briefly
+	gain:        int, // Bytes just earned, shown briefly beside the readout
+	gain_t:      f32,
 	// C3: lock-on. An index into `enemies`, or -1. Held as an index rather than
 	// a pointer because the array is stable and a pointer would outlive a
 	// respawn that rebuilds the slot.
@@ -210,6 +212,8 @@ LOCK_PITCH :: f32(-0.10) // looking very slightly down, so both bodies frame
 QUENCH_HEAL_FRACTION :: f32(0.45)
 HEAL_FLASH_TIME :: f32(0.45)
 
+GAIN_HOLD :: f32(1.8) // how long "+N" lingers by the Bytes readout
+
 DEATH_HOLD :: f32(3.0) // on the floor before the world resets you
 STAIN_REACH :: f32(2.0)
 
@@ -233,6 +237,7 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 	if a.hurt_flash > 0 do a.hurt_flash = max(a.hurt_flash - dt, 0)
 
 	if a.stain_msg > 0 do a.stain_msg = max(a.stain_msg - dt, 0)
+	if a.gain_t > 0 do a.gain_t = max(a.gain_t - dt, 0)
 	if a.heal_flash > 0 do a.heal_flash = max(a.heal_flash - dt, 0)
 
 	// Everything below this line runs on scaled time.
@@ -597,6 +602,19 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 	}
 	draw_zone_banner(g, info, ss)
 	draw_zone_controls(ss)
+	if a.gain_t > 0 {
+		// Beside the readout it is changing, not in the middle of the screen:
+		// the number going up is the message, this just points at it.
+		line := rl.TextFormat("+%d", a.gain)
+		w := ui.text_width(line, 22, 2)
+		ui.text_at(
+			line,
+			{ss.x - w - 34, ss.y - 96},
+			22,
+			ui.fade_col(ui.COL_HOT, min(a.gain_t / 0.4, 1)),
+			2,
+		)
+	}
 	if a.stain_msg > 0 {
 		line: cstring = "BYTES RECOVERED"
 		w := ui.text_width(line, 20, 3)
@@ -704,6 +722,14 @@ resolve_player_swing :: proc(a: ^Arena, g: ^app.Game) {
 		if !enemy_alive(e) do continue
 		if point_to_segment(enemy_center(e), chest, tip) > ATTACK_RADIUS do continue
 		killed := enemy_hurt(e, damage)
+		if killed {
+			// Killing something is the only way to earn. Without this the Forge
+			// can be spent at exactly once, from the starting gift, and every
+			// level after that is unreachable.
+			g.world.bytes += ENEMY_BYTES
+			a.gain = ENEMY_BYTES
+			a.gain_t = GAIN_HOLD
+		}
 		// One hit per swing. Without this the window connects every frame it is
 		// open and a single press kills anything.
 		a.swing_done = true
