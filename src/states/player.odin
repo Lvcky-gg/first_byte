@@ -95,6 +95,10 @@ Player :: struct {
 	// two cannot drift apart.
 	attacking:     bool,
 	attack_t:      f32,
+	// Bumped on every fresh press. The animation compares it against the swing
+	// it is already playing, so pressing again on the very frame the last swing
+	// ended starts a new one instead of resuming a finished clip.
+	attack_seq:    u32,
 	exhausted:     bool, // hit zero; locked out until EXHAUST_RELEASE
 	regen_hold:    f32, // seconds left before regen resumes
 	sprinting:     bool,
@@ -275,6 +279,7 @@ player_update :: proc(
 			spend(p, p.kit.attack_cost)
 			p.attacking = true
 			p.attack_t = 0
+			p.attack_seq += 1
 		}
 	}
 
@@ -364,8 +369,8 @@ move_towards :: proc(from, to: Vec3, max_delta: f32) -> Vec3 {
 }
 
 // Shortest-way-round angle interpolation, so turning from +179 to -179 is two
-// degrees and not three hundred and fifty eight.
-@(private = "file")
+// degrees and not three hundred and fifty eight. Shared with the enemies, which
+// turn to face the player by the same rule.
 approach_angle :: proc(from, to, max_delta: f32) -> f32 {
 	diff := to - from
 	for diff > math.PI do diff -= 2 * math.PI

@@ -66,6 +66,8 @@ Player_Anim :: struct {
 	prev_loop: bool,
 	blend:     f32, // 0 = fully previous, 1 = fully current
 	blend_dur: f32,
+	// Which swing is currently playing; see Player.attack_seq.
+	attack_seq: u32,
 	ready:     bool,
 }
 
@@ -213,6 +215,14 @@ player_anim_update :: proc(pa: ^Player_Anim, p: ^Player, model: rl.Model, dt: f3
 		// A roll off a ledge stays a roll; it owns the character until it ends.
 		transition(pa, .Roll)
 	} else if p.attacking {
+		if p.attack_seq != pa.attack_seq {
+			pa.attack_seq = p.attack_seq
+			// Defeat transition()'s same-state early-out. Without this a press on
+			// the frame the previous swing ended finds the machine still in
+			// Attack, resumes a clip that has already finished, and the swing is
+			// swallowed on its first frame.
+			pa.state = .Idle
+		}
 		transition(pa, .Attack)
 	} else if !p.grounded && anim.has_clip(&pa.rig, .Jump) {
 		// Gated on the clip existing so a body without one keeps doing what it

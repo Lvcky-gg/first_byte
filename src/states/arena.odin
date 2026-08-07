@@ -33,6 +33,14 @@ Arena :: struct {
 	has_weapon: bool,
 	weapon_bone: int,
 	grip:        rl.Matrix, // how the weapon sits in the fist
+	// D1. One shared model, one rig per enemy: two of them mid-swing are at
+	// different points in the same clip, so they are posed and drawn one at a
+	// time rather than all sharing one pose.
+	enemies:     [MAX_ENEMIES]Enemy,
+	enemy_model: rl.Model,
+	has_enemies: bool,
+	swing_done:  bool, // this swing has already connected; one hit per press
+	hit_flash:   f32,
 	near_pickup: int, // index into this zone's pickup list, or -1
 	took:        cstring,
 	took_t:      f32,
@@ -84,6 +92,8 @@ arena_load :: proc(
 
 	arena_set_weapon(a, weapon, grip_rot, grip_off)
 
+	arena_spawn_enemies(a, id)
+
 	a.near_pickup = -1
 	player_init(&a.p, SPAWN, stamina_max)
 	a.p.yaw = SPAWN_YAW
@@ -92,6 +102,24 @@ arena_load :: proc(
 	a.fly = a.cam.rl_cam
 	a.loaded = true
 	return true
+}
+
+// The zone's trash mobs, from the spawn table.
+@(private = "file")
+arena_spawn_enemies :: proc(a: ^Arena, zone_model: assets.Model_Id) {
+	zone := current_level()
+	sp := spawns[zone]
+	if sp.count == 0 do return
+
+	path, ok := assets.resolve(assets.Model_Path[.Chr_Candle_Thrall])
+	if !ok do return
+	a.enemy_model = rl.LoadModel(path)
+	a.has_enemies = a.enemy_model.meshCount > 0
+	if !a.has_enemies do return
+
+	for i in 0 ..< min(sp.count, MAX_ENEMIES) {
+		enemy_spawn(&a.enemies[i], sp.at[i], a.enemy_model, path)
+	}
 }
 
 // Puts a different weapon in the hand, or empties it. Called on load and again
@@ -130,6 +158,8 @@ arena_unload :: proc(a: ^Arena) {
 		rl.UnloadModel(a.model)
 		if a.has_body do rl.UnloadModel(a.player)
 		if a.has_weapon do rl.UnloadModel(a.weapon)
+		for i in 0 ..< MAX_ENEMIES do enemy_unload(&a.enemies[i])
+		if a.has_enemies do rl.UnloadModel(a.enemy_model)
 	}
 	phys.world_destroy(&a.world)
 	delete(a.scratch)
@@ -167,6 +197,18 @@ arena_update :: proc(a: ^Arena, g: ^app.Game, dt: f32) {
 	player_update(&a.p, &a.cam, &a.world, dt, live, &a.scratch)
 	cam_update(&a.cam, &a.world, a.p.pos, dt)
 	player_anim_update(&a.pa, &a.p, a.player, dt)
+
+	// A fresh swing re-arms the hitbox. Read off the controller rather than
+	// tracked separately, so it cannot get out of step with the animation.
+	if !a.p.attacking do a.swing_done = false
+	if a.hit_flash > 0 do a.hit_flash = max(a.hit_flash - dt, 0)
+
+	if a.has_enemies {
+		for i in 0 ..< MAX_ENEMIES {
+			enemy_update(&a.enemies[i], g, &a.p, &a.world, a.enemy_model, &a.scratch, dt)
+		}
+		resolve_player_swing(a, g)
+	}
 
 	// The arena is a box; falling out of it should not be a soft-lock while
 	// there is no death loop yet.
@@ -211,6 +253,7 @@ arena_draw :: proc(a: ^Arena, g: ^app.Game, info: Level_Info) {
 		)
 		draw_held_weapon(a)
 	}
+	draw_enemies(a)
 	draw_pickups(g, current_level(), g.time, a.near_pickup)
 
 	when ODIN_DEBUG {
@@ -247,6 +290,80 @@ draw_zone_controls :: proc(ss: rl.Vector2) {
 		input.prompt_label(.Pause),
 	)
 	ui.text_at(line, {24, ss.y - 34}, 15, ui.fade_col(ui.COL_ASH_TEXT, 0.75), 1)
+}
+
+// C1: when the player's swing actually connects.
+//
+// The damage window is a FRACTION of the attack clip, exactly like the roll's
+// i-frames -- retiming or replacing the attack animation moves the window with
+// it. Frame numbers would not survive a re-export.
+ATTACK_ACTIVE :: anim.Window {
+	from = 0.30,
+	to   = 0.55,
+}
+
+// How far from the hand the blade reaches, and how fat the test is. A sphere
+// swept along the weapon rather than a real hull: with one attack and no
+// directional damage, a hull would cost a lot and change nothing a player
+// could feel.
+ATTACK_REACH :: f32(1.5)
+ATTACK_RADIUS :: f32(0.75)
+
+@(private = "file")
+resolve_player_swing :: proc(a: ^Arena, g: ^app.Game) {
+	if !a.p.attacking || a.swing_done do return
+	if !anim.window_active(player_anim_progress(&a.pa), ATTACK_ACTIVE) do return
+
+	// Out from the character along its facing, at chest height: where the arc
+	// of a one-handed swing actually passes.
+	facing := Vec3{math.sin(a.p.yaw), 0, math.cos(a.p.yaw)}
+	tip := a.p.pos + Vec3{0, 1.0, 0} + facing * ATTACK_REACH
+
+	damage := items[app.equipped(&g.world.inv, .Weapon)].damage
+	if damage <= 0 do damage = 10 // bare hands still count for something
+
+	for i in 0 ..< MAX_ENEMIES {
+		e := &a.enemies[i]
+		if !enemy_alive(e) do continue
+		if linalg.length(enemy_center(e) - tip) > ATTACK_RADIUS do continue
+		enemy_hurt(e, damage)
+		// One hit per swing. Without this the window connects every frame it is
+		// open and a single press kills anything.
+		a.swing_done = true
+		a.hit_flash = HIT_FLASH_TIME
+		break
+	}
+}
+
+@(private = "file")
+HIT_FLASH_TIME :: f32(0.12)
+
+// Enemies are posed one at a time because they share a Model: pose, draw, next.
+@(private = "file")
+draw_enemies :: proc(a: ^Arena) {
+	if !a.has_enemies do return
+	for i in 0 ..< MAX_ENEMIES {
+		e := &a.enemies[i]
+		if !e.alive do continue
+
+		// Re-pose this enemy's own rig into the shared model immediately before
+		// drawing it, or every enemy draws in the last one's pose.
+		loop := e.clip == .Idle || e.clip == .Run
+		anim.pose_single(&e.rig, a.enemy_model, e.clip, e.clip_t, loop)
+
+		tint := ui.COL_BONE_DIM
+		if col, telling := enemy_telegraph(e); telling do tint = col
+		if e.state == .Dead do tint = ui.fade_col(ui.COL_ASH_TEXT, 0.7)
+
+		rl.DrawModelEx(
+			a.enemy_model,
+			e.pos,
+			{0, 1, 0},
+			e.yaw * math.DEG_PER_RAD,
+			{1, 1, 1},
+			tint,
+		)
+	}
 }
 
 // The equipped weapon, drawn into the rig's hand socket.
